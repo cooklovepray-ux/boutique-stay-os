@@ -22,3 +22,27 @@ build/
 
 # Office temp files
 ~$*
+
+# Local tool settings
+.claude/settings.local.json
+
+# Temp / test output
+tmp/
+temp/
+*.tmp
+*.log
+*.bak
+edgeprof*/
+exports/
+
+# Large originals (photos, scans, design sources) - keep outside the repo
+raw/
+scans/
+originals/
+*.heic
+*.HEIC
+*.tif
+*.tiff
+*.psd
+*.ai
+*.zip
