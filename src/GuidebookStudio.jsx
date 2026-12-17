@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useLayoutEffect, useRef } from "react";
+import React, { useState, useEffect, useLayoutEffect, useRef, useMemo } from "react";
 
 /* =====================================================================
    Boutique Stay OS · Guidebook Studio (2단계)
@@ -7,15 +7,14 @@ import React, { useState, useEffect, useLayoutEffect, useRef } from "react";
    - 인쇄: 앞면 1쪽 + 뒷면 1쪽 = 2쪽 PDF (A4 가로, 재단 여백 선택)
    ===================================================================== */
 
-const STORAGE_KEY = "boutique-stay-os.guide.v6";
+const STORAGE_KEY = "boutique-stay-os.guide.v8";
 const SAVED_KEY = "boutique-stay-os.saved.v1"; // 저장된 숙소 목록
 const KAKAO_JS_KEY = ""; // 카카오 디벨로퍼스 JavaScript 키를 넣으면 실제 로그인을 붙일 수 있어요
 const MM = 3.7795; // 1mm = 3.7795px (96dpi)
 
 const THEMES = {
   butter: { label: "Butter Yellow", note: "위트 있는 일러스트 감성", bg: "#F5DF7A", ink: "#1E1E1E", paper: "#FBEDAA", accent: "#E5533D", line: "rgba(30,30,30,.2)" },
-  ivory: { label: "Warm Ivory", note: "미니멀 크림", bg: "#F6F3EC", ink: "#222222", paper: "#FFFFFF", accent: "#C8643B", line: "rgba(34,34,34,.16)" },
-  sage: { label: "Sage & Clay", note: "자연 / 로컬", bg: "#EAECE4", ink: "#262B25", paper: "#F6F7F2", accent: "#B5643C", line: "rgba(38,43,37,.18)" },
+  mint: { label: "Soft Mint", note: "연한 민트 · 산뜻", bg: "#D6EEE3", ink: "#1F2D28", paper: "#EDF8F2", accent: "#E0674F", line: "rgba(31,45,40,.18)" },
 };
 
 /* A3 반접지 책자: A3 가로 한 장(420×297mm)을 반으로 접으면 A4(210×297mm) 4면.
@@ -88,215 +87,341 @@ function wob(cx, cy, r) {
 }
 
 /* 모든 선은 strokeWidth 1.8 · 둥근 끝 · 둥근 꺾임으로 통일 */
-function Ink({ d, fill = "none", accent = false, dash, soft = false }) {
-  const stroke = accent ? "var(--accent)" : "currentColor";
-  return <path d={d} fill={fill} stroke={stroke} strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" strokeDasharray={dash} opacity={soft ? 0.5 : 1} />;
+function Ink({ d, fill = "none", dash, soft = false }) {
+  return <path d={d} fill={fill} stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" strokeDasharray={dash} opacity={soft ? 0.5 : 1} />;
 }
-const Dot = ({ x, y, r = 1.4, accent }) => <circle cx={x} cy={y} r={r} fill={accent ? "var(--accent)" : "currentColor"} stroke="none" />;
-const Hand = ({ x, y, size = 9, children, accent, anchor }) => (
-  <text x={x} y={y} fontSize={size} fontFamily="Gaegu, cursive" fontWeight="700" fill={accent ? "var(--accent)" : "currentColor"} stroke="none" textAnchor={anchor}>{children}</text>
+const Dot = ({ x, y, r = 1.4 }) => <circle cx={x} cy={y} r={r} fill="currentColor" stroke="none" />;
+const Hand = ({ x, y, size = 9, children, anchor }) => (
+  <text x={x} y={y} fontSize={size} fontFamily="Gaegu, cursive" fontWeight="700" fill="currentColor" stroke="none" textAnchor={anchor}>{children}</text>
 );
+const fx = (n) => Math.round(n * 10) / 10;
+/* 곱슬머리: 머리 위에 작은 고리를 나란히 */
+function curls(x, top, r) {
+  let d = "";
+  [-2, -1, 0, 1, 2].forEach((i) => {
+    const cx = x + i * r * 0.36;
+    const cy = top + (Math.abs(i) === 2 ? r * 0.42 : Math.abs(i) === 1 ? r * 0.1 : 0) + 1.5;
+    d += `M${fx(cx - 2.3)} ${fx(cy)}a2.3 2.3 0 1 1 4.6 0a2.3 2.3 0 1 1 -4.6 0`;
+  });
+  return d;
+}
+/* 동글동글 캐릭터 얼굴: 감은 눈 · 작은 입 · 빗금 볼터치 (흑백) */
+function Face({ x, y, r = 11, eyes = "happy", hair = true, phones = false }) {
+  const e = r * 0.4;
+  const ey = y - r * 0.05;
+  const eyeD = {
+    happy: `M${fx(x - e - 2.4)} ${fx(ey)}q2.4 -2.8 4.8 0M${fx(x + e - 2.4)} ${fx(ey)}q2.4 -2.8 4.8 0`,
+    sleep: `M${fx(x - e - 2.4)} ${fx(ey - 1)}q2.4 2.6 4.8 0M${fx(x + e - 2.4)} ${fx(ey - 1)}q2.4 2.6 4.8 0`,
+    squint: `M${fx(x - e - 2.2)} ${fx(ey - 2.2)}l4 2.2-4 2.2M${fx(x + e + 2.2)} ${fx(ey - 2.2)}l-4 2.2 4 2.2`,
+  }[eyes];
+  const mouth = eyes === "worried" ? `M${fx(x - 2.6)} ${fx(y + r * 0.48)}q2.6 -2.2 5.2 0`
+    : eyes === "sleep" ? `M${fx(x - 1.4)} ${fx(y + r * 0.42)}a1.4 1.4 0 1 0 2.8 0a1.4 1.4 0 1 0 -2.8 0`
+    : `M${fx(x - 2.8)} ${fx(y + r * 0.36)}q2.8 3 5.6 0`;
+  const bx = r * 0.78;
+  const by = y + r * 0.3;
+  const blush = `M${fx(x - bx - 1)} ${fx(by + 1.2)}l1.8 -2.6M${fx(x - bx + 1.6)} ${fx(by + 1.2)}l1.8 -2.6M${fx(x + bx - 2.6)} ${fx(by + 1.2)}l1.8 -2.6M${fx(x + bx)} ${fx(by + 1.2)}l1.8 -2.6`;
+  return (<>
+    <Ink d={wob(x, y, r)} fill="var(--paper, #fff)" />
+    {hair && <Ink d={curls(x, y - r, r)} fill="var(--paper, #fff)" />}
+    {eyeD ? <Ink d={eyeD} /> : <><Dot x={x - e} y={ey} r={1.3} /><Dot x={x + e} y={ey} r={1.3} /></>}
+    <Ink d={mouth} />
+    <Ink d={blush} soft />
+    {phones && <>
+      <Ink d={`M${fx(x - r - 1.5)} ${fx(y + 1)}c0 ${fx(-r * 1.7)} ${fx(2 * r + 3)} ${fx(-r * 1.7)} ${fx(2 * r + 3)} 0`} />
+      <Ink d={`M${fx(x - r - 4)} ${fx(y - 3)}h5v8h-5zM${fx(x + r - 1)} ${fx(y - 3)}h5v8h-5z`} fill="var(--paper, #fff)" />
+    </>}
+  </>);
+}
+/* 단순한 몸통 (원피스 모양) */
+const Body = ({ x, y, h = 20 }) => <Ink d={`M${fx(x - 6)} ${y}c-3 ${fx(h * 0.4)} -4 ${fx(h * 0.75)} -4 ${h}h20c0 ${fx(-h * 0.25)} -1 ${fx(-h * 0.6)} -4 ${-h}`} fill="var(--paper, #fff)" />;
+/* 작은 벌레 */
+const Bug = ({ x, y }) => <Ink d={`M${x} ${y}m-2 0a2 2 0 1 0 4 0a2 2 0 1 0 -4 0M${x - 1} ${y - 2}c-3 -4 -6 -1 -3 1M${x + 1} ${y - 2}c3 -4 6 -1 3 1`} />;
+/* 찡긋 별 */
+const Sparkle = ({ x, y, r = 3 }) => <Ink d={`M${x} ${y - r}v${2 * r}M${x - r} ${y}h${2 * r}`} />;
 
 const ART = {
-  /* ---- 이용 수칙 ---- */
+  /* ---- 이용 수칙 (130 × 90) ---- */
+  doorLock: {
+    label: "현관문 잠금 (# 누르기)", vb: "0 0 130 90",
+    draw: (t) => (<>
+      <Face x={30} y={32} r={12} />
+      <Body x={30} y={44} h={24} />
+      <Ink d="M39 52c8-1 18-4 26-10" />
+      <Ink d="M64 6h40v78H64z" fill="var(--paper, #fff)" />
+      <Ink d="M58 84h56" />
+      <Ink d="M71 50h13" />
+      <Ink d="M88 22h10v20H88z" />
+      <Ink d="M91 27h.1M95 27h.1M91 32h.1M95 32h.1M91 37h.1M95 37h.1" />
+      <Ink d="M74 40c3 2 3 6 1 9l-1.6-2.4m1.6 2.4l-2.8 0.4" soft />
+      {t && <Hand x={102} y={18} size={11}>#</Hand>}
+      {t && <Hand x={4} y={12} size={8.5}>살짝 누르고 꾹!</Hand>}
+    </>),
+  },
   noSmoke: {
     label: "금연하는 캐릭터", vb: "0 0 130 90",
     draw: (t) => (<>
-      {t && <Hand x={4} y={14} size={10}>No, thanks!</Hand>}
-      <Ink d={wob(40, 37, 15)} />
-      <Dot x={34} y={35} /><Dot x={45} y={34} />
-      <Ink d="M34 45c2-2 4-2 6 0s4 2 6 0" />
-      <Ink d="M60 21c1.5 3 3 4.5 2 6.5s-3.5 1-3.4-1.2c.1-1.8 1-3 1.4-5.3z" />
-      <Ink d="M29 52c-3 10-4 20-3 30M51 52c3 10 4 20 3 30M25 82c10 1.2 20 1 30 0" />
-      <Ink d="M51 61c7-1 13-4 18-10M69 51c2-2 4.5-.5 3.2 2.2M29 61c-5 3-8 8-9 13" />
-      <Ink d="M80 63l20-7.2 1.6 4.4-20 7.2z" />
-      <Ink d="M96.2 57.2l1.6 4.4" />
-      <Ink d="M104 52c-3-4 3-6 0-10s3-6 0-10" soft />
-      <Ink d={wob(91, 59, 19)} accent />
-      <Ink d="M78 45.5l27 27" accent />
+      {t && <Hand x={4} y={13} size={9}>No, thanks!</Hand>}
+      <Face x={34} y={36} r={13} eyes="worried" />
+      <Ink d="M52 20c1.5 3 3 4.5 2 6.5s-3.5 1-3.4-1.2c.1-1.8 1-3 1.4-5.3z" />
+      <Body x={34} y={49} h={28} />
+      <Ink d="M42 58c6-2 10-7 12-13M51 44l3-3 3 3" />
+      <Ink d={wob(94, 46, 20)} />
+      <Ink d="M80 52l24-9 1.6 4-24 9z" />
+      <Ink d="M106 41c2-4-1-6 1-10s-1-6 1-9" soft />
+      <Ink d="M80 32l28 28" />
     </>),
   },
   closeDoor: {
     label: "벌레 막으려 문 닫는 모습", vb: "0 0 130 90",
     draw: (t) => (<>
-      <Ink d={wob(32, 36, 13)} />
-      <Dot x={27} y={34} /><Dot x={36} y={34} />
-      <Ink d="M27 42c3 3 7 3 10 0" />
-      <Ink d="M23 49c-2 10-2 21-1 33M41 49c2 10 3 21 2 33M21 83c8 1 16 1 24 0" />
-      <Ink d="M41 57c9-1.5 16-1.5 25-.5M41 64c8 0 16 1 25 2.5" />
-      <Ink d="M58 24c3 2 5 5 5 9M55 32c2 2 3 4 3 7" soft />
-      <Ink d="M67 8c13 1 26 0 39 1l-1 76c-13 0-26 1-38 0z" />
-      <Ink d="M77 17c7 0 13 0 20 1l-1 20c-6 0-13 0-19-1z" />
-      <Ink d="M83.5 17v21M90.5 17.3v21M77 24h20M77 31h20" soft />
-      <Dot x={74} y={49} r={2} />
-      <Ink d={wob(119, 31, 2.8)} />
-      <Ink d="M117 28c-3-5-7-4-6-.5M121 28c2-5 6-5 6-1M118.5 28l-1-3M120 28l1.2-3" />
-      <Ink d="M115.5 63c1.5-2 4-2 5 0s-1 3.5-2.6 3.4-3.2-1.6-2.4-3.4z" />
-      <Ink d="M116 61.5c-3-4-6-3-5 0M119.5 61.5c2-4 5-4 5-.5" />
-      {t && <Hand x={106} y={52} size={9}>bzz</Hand>}
-      {t && <Hand x={60} y={6} size={8.5} accent>꼭 닫기!</Hand>}
-    </>),
-  },
-  trashBags: {
-    label: "분리수거 봉투 2개", vb: "0 0 130 90",
-    draw: (t) => (<>
-      <Ink d="M14 40c-5 14-6 28-1 40 11 4.5 28 4.5 39 0 5-12 4-26-1-40-7-3-30-3-37 0z" />
-      <Ink d="M25 40c0-6 2-9 5-12M41 40c0-6-2-9-5-12M27 27c3-3 8-3 11 0" />
-      <Dot x={27} y={56} /><Dot x={39} y={56} />
-      <Ink d="M29 62c2 2.4 6 2.4 8 0" />
-      <Ink d="M70 42c-5 13-6 26-1 38 11 4.5 28 4.5 39 0 5-12 4-25-1-38-7-3-30-3-37 0z" fill="var(--paper)" />
-      <Ink d="M81 42c0-6 2-9 5-12M97 42c0-6-2-9-5-12M83 29c3-3 8-3 11 0" />
-      <Dot x={84} y={58} /><Ink d="M93 58c1.2-1 2.6-1 3.6 0" />
-      <Ink d="M85 64c2.5 2.6 7 2.6 9.5 0" />
-      <Ink d="M118 46l3 3M121 41l4 1M117 52l4-1" soft />
-      {t && <Hand x={33} y={78} size={9} anchor="middle">일반</Hand>}
-      {t && <Hand x={89} y={78} size={9} anchor="middle" accent>재활용</Hand>}
-    </>),
-  },
-  brickWall: {
-    label: "벽돌담에 기대지 않기", vb: "0 0 130 90",
-    draw: (t) => (<>
-      <Ink d="M4 20c24-1 48 1 68 0l1 64c-24 1-46 0-69 0z" />
-      <Ink d="M4 36h69M4 52h69M4 68h69" />
-      <Ink d="M22 20v16M44 20v16M64 20v16M12 36v16M34 36v16M56 36v16M22 52v16M44 52v16M64 52v16M12 68v16M34 68v16M56 68v16" soft />
-      <Ink d="M84 46c-7 9-9 22-8 36" dash="2.5 3" accent />
-      <Ink d="M78 54l8 8M86 54l-8 8" accent />
-      <Ink d={wob(104, 32, 11)} />
-      <Dot x={100} y={31} /><Dot x={108} y={31} />
-      <Ink d={wob(104, 38.5, 1.8)} />
-      <Ink d="M96 44c-1 12-1 25 0 38M112 44c1 12 1 25 0 38M94 83c7 1 13 1 20 0" />
-      <Ink d="M112 56c5 1 9-2 11-7M96 56c-5-1-8-4-10-9M86 47l-3-3M86 47l-3.5.4" />
-      {t && <Hand x={4} y={13} size={9}>한 걸음 떨어져서 찰칵!</Hand>}
+      {t && <Hand x={66} y={10} size={8.5}>방충망 꼭!</Hand>}
+      <Face x={28} y={34} r={12} />
+      <Body x={28} y={46} h={26} />
+      <Ink d="M36 54c6 0 12-1 22-3" />
+      <Ink d="M58 14h30v70H58z" fill="var(--paper, #fff)" />
+      <Ink d="M64 24h18v18H64zM70 24v18M76 24v18M64 30h18M64 36h18" soft />
+      <Dot x={62} y={52} r={1.6} />
+      <Ink d="M52 84h46" />
+      <Bug x={102} y={30} /><Bug x={114} y={46} /><Bug x={104} y={62} />
+      {t && <Hand x={98} y={80} size={7}>bzz~</Hand>}
     </>),
   },
   noCooking: {
     label: "냄새 강한 요리 삼가기", vb: "0 0 130 90",
     draw: (t) => (<>
-      {t && <Hand x={4} y={13} size={9}>지글지글… 냄새는 No!</Hand>}
-      <Ink d="M36 44c-3-5 3-7 0-12s3-7 0-12M52 42c-3-5 3-7 0-12s3-7 0-12M68 44c-3-5 3-7 0-12s3-7 0-12" soft />
-      <Ink d="M16 58c24-1 50-1 76 0" />
-      <Ink d="M18 58c0 10 14 17 36 17s36-7 36-17" fill="var(--paper)" />
-      <Ink d="M90 61c11-2 23-5 34-9" />
-      <Ink d="M32 55c7-8 22-8 30 0-8 6-23 6-30 0z" />
-      <Ink d="M62 55l8-5.5v11z" />
-      <Dot x={38} y={54} r={1.1} />
-      <Ink d="M44 52c1 2 1 4 0 6M50 52c1 2 1 4 0 6" soft />
-      <Ink d={wob(108, 26, 13)} accent />
-      <Ink d="M99 17l18 18" accent />
+      {t && <Hand x={4} y={12} size={8.5}>킁킁… 냄새는 쉿~</Hand>}
+      <Ink d="M30 44c-3-5 3-7 0-12s3-7 0-12M44 42c-3-5 3-7 0-12s3-7 0-12M58 44c-3-5 3-7 0-12s3-7 0-12" soft />
+      <Ink d="M10 58c22-1 46-1 70 0" />
+      <Ink d="M12 58c0 10 13 16 33 16s33-6 33-16" fill="var(--paper, #fff)" />
+      <Ink d="M78 61c8-1 14-3 20-5" />
+      <Ink d="M26 55c7-8 21-8 28 0-7 6-21 6-28 0z" />
+      <Ink d="M54 55l7-5v10z" />
+      <Dot x={32} y={54} r={1.1} />
+      <Face x={108} y={40} r={12} eyes="squint" hair={false} />
+      <Ink d="M108 41c-3 3-3 6 0 7" soft />
+      <Ink d="M98 52c2 8 1 16-1 24h22c-2-8-3-16-1-24" fill="var(--paper, #fff)" />
+    </>),
+  },
+  trashBags: {
+    label: "빈 봉투 X · 가득 찬 봉투 O", vb: "0 0 130 90",
+    draw: (t) => (<>
+      <Ink d="M20 34c-4 8-8 22-6 34 2 8 30 8 32 0 2-12-2-26-6-34z" fill="var(--paper, #fff)" />
+      <Ink d="M20 34c2-5 4-8 3-12M40 34c-2-5-4-8-3-12M26 30l4-6 4 6" />
+      <Ink d="M24 50q2.4 2.6 4.8 0M32 50q2.4 2.6 4.8 0M27 60q3-2.4 6 0" />
+      <Ink d="M22 54c-1 3 0 5 1 6" soft />
+      <Ink d="M70 26c-12 6-18 22-14 38 4 14 44 14 48 0 4-16-2-32-14-38z" fill="var(--paper, #fff)" />
+      <Ink d="M72 26c-2-6 2-10 0-14M88 26c2-6-2-10 0-14M74 20l6-8 6 8" />
+      <Ink d="M72 44q2.6 -3 5.2 0M83 44q2.6 -3 5.2 0M75 53q5 5 10 0" />
+      <Ink d="M68 50l1.8-2.6M71 50l1.8-2.6M88 50l1.8-2.6M91 50l1.8-2.6" soft />
+      {t && <Hand x={30} y={84} size={9} anchor="middle">텅~ (X)</Hand>}
+      {t && <Hand x={80} y={84} size={9} anchor="middle">가득! (O)</Hand>}
+      {t && <Hand x={110} y={30} size={8}>1층</Hand>}
+      {t && <Hand x={106} y={40} size={8}>노란 문 밖</Hand>}
+    </>),
+  },
+  energy: {
+    label: "외출 땐 냉난방 끄기", vb: "0 0 130 90",
+    draw: (t) => (<>
+      <Ink d="M10 10h62v20H10z" fill="var(--paper, #fff)" />
+      <Ink d="M16 24h50" soft />
+      <Ink d="M20 36c2 4-2 6 0 10M36 36c2 4-2 6 0 10M52 36c2 4-2 6 0 10" soft />
+      {t && <Hand x={56} y={22} size={8.5}>OFF</Hand>}
+      <Face x={42} y={64} r={11} />
+      <Ink d="M30 72c8 4 16 4 24 0" />
+      <Ink d="M96 50V18a6 6 0 0 1 12 0v32a10 10 0 1 1 -12 0z" fill="var(--paper, #fff)" />
+      <Ink d="M102 30v26" />
+      {t && <Hand x={86} y={84} size={9}>22~24℃</Hand>}
+      {t && <Hand x={4} y={86} size={8}>외출 모드!</Hand>}
+    </>),
+  },
+  brickWall: {
+    label: "다락방 계단 · 벽돌담 주의", vb: "0 0 130 90",
+    draw: (t) => (<>
+      <Ink d="M4 12h70" />
+      <Ink d="M8 86h12V74h12V62h12V50h12V38h12" />
+      <Face x={50} y={22} r={9} eyes="squint" />
+      <Ink d="M44 31c-1 6-1 10 0 14h12c1-4 1-8 0-14" fill="var(--paper, #fff)" />
+      <Sparkle x={62} y={14} r={3} /><Sparkle x={40} y={15} r={2.4} />
+      {t && <Hand x={60} y={8} size={8}>콩!</Hand>}
+      <Ink d="M86 40h38v44H86z" fill="var(--paper, #fff)" />
+      <Ink d="M86 51h38M86 62h38M86 73h38M98 40v11M112 40v11M92 51v11M106 51v11M120 51v11M98 62v11M112 62v11M92 73v11M106 73v11" soft />
+      <Ink d="M98 22l10 10M108 22l-10 10" />
+      {t && <Hand x={84} y={18} size={8}>기대기 X</Hand>}
     </>),
   },
   quietNight: {
     label: "밤 10시 정숙 (자는 모습)", vb: "0 0 130 90",
     draw: (t) => (<>
-      <Ink d="M30 14c-11 4-15 19-7 29 6 8 19 9 27 2-13 2-25-8-23-21 0-4 1.5-7.5 3-10z" fill="var(--accent)" />
-      <Ink d="M16 62l1.2 3.2 3.2 1.2-3.2 1.2-1.2 3.2-1.2-3.2-3.2-1.2 3.2-1.2z" />
-      <Ink d="M44 10l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z" />
-      <Ink d={wob(66, 54, 7.5)} />
-      <Ink d="M61.5 53c1.2 1.2 2.4 1.2 3.6 0M67.5 53c1.2 1.2 2.4 1.2 3.6 0" />
-      <Ink d="M72 59c12-7 32-7 46 2v11H56v-6" fill="var(--paper)" />
-      <Ink d="M50 48v34M122 62v20M50 72h72" />
-      <Ink d="M52 60c3-3 8-3 11-1" soft />
-      {t && <Hand x={76} y={40} size={9}>z</Hand>}
-      {t && <Hand x={84} y={32} size={11}>z</Hand>}
-      {t && <Hand x={94} y={22} size={14}>Z</Hand>}
+      <Ink d="M30 10c-11 2-17 13-13 24 4 10 16 14 26 9-9-1-16-8-16-18 0-6 1-11 3-15z" />
+      <Sparkle x={52} y={12} r={3} /><Sparkle x={14} y={56} r={2.5} />
+      <Face x={54} y={56} r={10} eyes="sleep" />
+      <Ink d="M38 70h72v-8c-14-4-30-4-46 0" fill="var(--paper, #fff)" />
+      <Ink d="M38 52v32M110 60v24M38 76h72" />
+      {t && <><Hand x={72} y={40} size={8}>z</Hand><Hand x={80} y={32} size={10}>z</Hand><Hand x={90} y={22} size={13}>Z</Hand></>}
+    </>),
+  },
+  linen: {
+    label: "침구·수건 오염 주의", vb: "0 0 130 90",
+    draw: (t) => (<>
+      <Ink d="M14 30c0-8 4-10 12-10h52c8 0 12 2 12 10v18c0 8-4 10-12 10H26c-8 0-12-2-12-10z" fill="var(--paper, #fff)" />
+      <Ink d="M44 38q2.4 2.6 4.8 0M58 38q2.4 2.6 4.8 0M50 46q3 -2.4 6 0" />
+      <Ink d="M40 44l1.6-2.4M43 44l1.6-2.4M64 44l1.6-2.4M67 44l1.6-2.4" soft />
+      <Ink d="M104 30c-5 8-7 12-7 16a7 7 0 0 0 14 0c0-4-2-8-7-16z" />
+      {t && <Hand x={92} y={72} size={9}>이염 주의!</Hand>}
+      <Ink d="M20 74h64M28 80h48" soft />
     </>),
   },
 
-  /* ---- 기기 도해 ---- */
+  /* ---- 분리수거 (60 × 50) ---- */
+  binGeneral: {
+    label: "일반 쓰레기통 (식탁 아래)", vb: "0 0 60 50",
+    draw: () => (<>
+      <Ink d="M4 8h52M10 8v40M50 8v40" soft />
+      <Ink d="M16 22h22v24H16z" fill="var(--paper, #fff)" />
+      <Ink d="M14 22h26" />
+      <Ink d="M44 30c-4 3-5 10-3 15 2 3 12 3 13 0 2-5 0-12-4-15zM46 30l2-4 2 4" fill="var(--paper, #fff)" />
+      <Ink d="M45 37q1.2 1.4 2.4 0M50 37q1.2 1.4 2.4 0M47 41q1.5 1.4 3 0" />
+    </>),
+  },
+  binFood: {
+    label: "음식물 통 (싱크대 아래)", vb: "0 0 60 50",
+    draw: () => (<>
+      <Ink d="M14 20h30l-3 26H17z" fill="var(--paper, #fff)" />
+      <Ink d="M12 20c4-5 30-5 34 0z" fill="var(--paper, #fff)" />
+      <Ink d="M27 14h4" />
+      <Ink d="M24 30l3 1.6-3 1.6M35 30l-3 1.6 3 1.6M27 38q2.5 -2 5 0" />
+      <Ink d="M46 30c3 0 5 2 5 5" soft />
+    </>),
+  },
+  binRecycle: {
+    label: "재활용 수납장 (인덕션 아래)", vb: "0 0 60 50",
+    draw: () => (<>
+      <Ink d="M6 20h48v26H6zM30 20v26" fill="var(--paper, #fff)" />
+      <Ink d="M14 36h.1M46 36h.1" />
+      <Ink d="M16 4v6l-2 3v7h6v-7l-2-3V4z" />
+      <Ink d="M36 10h8v10h-8z" />
+      <Ink d="M36 12h8" soft />
+    </>),
+  },
+
+  /* ---- 가전 (100 × 66) ---- */
   smegDrip: {
     label: "스메그 드립 커피머신", vb: "0 0 100 66",
     draw: (t) => (<>
-      <Ink d="M10 60c-2-16-2-32 2-46 11-4 29-4 38 0 4 14 4 30 2 46z" />
-      <Ink d="M12 14c10-3 28-3 38 0" />
-      <Ink d="M17 60c-2-7 0-14 5-17h17c5 3 7 10 5 17" fill="var(--paper)" />
-      <Ink d="M44 46c5 0 6 8 .5 9.5" />
-      <Ink d={wob(30, 26, 4.5)} accent />
-      <Ink d="M28.5 23.5c1 1.5 2 3 3.2 5" />
-      <Ink d="M64 9h22l-11 19z" />
-      <Ink d="M69.5 9l4 19M80.5 9l-4 19" soft />
-      <Ink d="M64 48c3-3.5 8.5-2.5 8.5 1s-5.5 4.5-8.5 2zM72.5 49l14-7" />
-      {t && <Hand x={75} y={37} size={8} anchor="middle">종이필터</Hand>}
-      {t && <Hand x={78} y={62} size={8} anchor="middle">1스푼 = 1컵</Hand>}
-      {t && <Hand x={30} y={11} size={7.5} anchor="middle" accent>콩 버튼</Hand>}
+      <Ink d="M8 14c0-6 36-6 36 0v42c0 4-36 4-36 0z" fill="var(--paper, #fff)" />
+      <Ink d="M8 22h36" soft />
+      <Ink d="M12 28h28v8H12z" />
+      <Ink d={wob(16, 32, 1.6)} /><Ink d={wob(36, 32, 1.6)} />
+      <Ink d="M22 30h8v4h-8z" soft />
+      <Ink d="M16 42h20l-2 12H18z" />
+      <Ink d="M58 8h18l-9 13z" />
+      <Ink d="M60 34c2-2 6-2 8 0M62 32v-2" />
+      <Ink d="M62 38c4 0 8 2 12 6" />
+      <Ink d="M80 46c-2-3 0-6 3-6s5 3 3 6-6 3-6 0zM83 40v6" />
+      <Ink d="M88 46c-2-3 0-6 3-6s5 3 3 6-6 3-6 0zM91 40v6" />
+      {t && <Hand x={79} y={18} size={7}>종이필터</Hand>}
+      {t && <Hand x={56} y={60} size={7}>1스푼 = 1잔</Hand>}
+      {t && <Hand x={78} y={36} size={7}>x2 진하게</Hand>}
     </>),
   },
   cowayFaucet: {
     label: "코웨이 노블 정수기", vb: "0 0 100 66",
     draw: (t) => (<>
-      <Ink d="M8 62V14c0-4 3-7 7-7h14c4 0 7 3 7 7v48z" />
-      <Ink d="M13 20h18M13 26h18" soft />
-      <Ink d="M36 24h12c2 0 3 1 3 3v4h-6" fill="var(--paper)" />
-      <Ink d="M47 33v3M47 38.5v2.5" accent />
-      <Ink d="M56 19c2 2 2 6 0 8M60.5 16c3 4 3 10 0 14" accent />
-      <Ink d="M48 44h16l-2 18H50z" />
-      <Ink d="M78 53h-8M73 50l-3 3 3 3" />
-      {t && <Hand x={84} y={14} size={8} anchor="middle">1분 뒤</Hand>}
-      {t && <Hand x={84} y={23} size={8} anchor="middle">자동 쏙!</Hand>}
-      {t && <Hand x={22} y={44} size={7} anchor="middle">45·70·85℃</Hand>}
+      <Ink d="M14 6h22c3 0 4 1 4 4v50H10V10c0-3 1-4 4-4z" fill="var(--paper, #fff)" />
+      <Ink d="M16 14h18M16 19h18" soft />
+      <Ink d="M40 22h10v5h-4" />
+      <Ink d="M46 30v4" dash="1.5 2" />
+      <Ink d="M42 38h10l-1 12h-8z" />
+      <Ink d="M56 18c3 3 3 9 0 12M61 15c5 5 5 13 0 18" soft />
+      <Face x={82} y={38} r={9} />
+      {t && <Hand x={62} y={12} size={7}>1분 뒤 쏙~</Hand>}
+      {t && <Hand x={68} y={57} size={7}>밀지 마요!</Hand>}
+      {t && <Hand x={2} y={65} size={6}>45·70·85℃ · 냉수 120ml</Hand>}
     </>),
   },
   turntable: {
-    label: "턴테이블", vb: "0 0 100 66",
+    label: "턴테이블 & 스피커", vb: "0 0 100 66",
     draw: (t) => (<>
-      <Ink d="M10 26l7-20h64l5 20" soft />
-      <Ink d="M6 26c26-1 54-1 84 0l-1 30c-27 1-55 1-82 0z" />
-      <Ink d="M18 41c0-6.5 10-10.5 23-10.5s23 4 23 10.5-10 10.5-23 10.5-23-4-23-10.5z" fill="var(--paper)" />
-      <Ink d="M35 41c0-2 2.7-3 6-3s6 1 6 3-2.7 3-6 3-6-1-6-3z" />
-      <Dot x={41} y={41} r={1} />
-      <Ink d="M80 31l-4 16-10 4" />
-      <Dot x={80} y={31} r={2.2} />
-      <Ink d={wob(14, 50, 3)} accent />
-      {t && <Hand x={14} y={64} size={7} anchor="middle">Start/Stop</Hand>}
-      {t && <Hand x={60} y={64} size={7.5} anchor="middle" accent>가장자리만 잡기!</Hand>}
+      <Ink d="M10 34l6-28h50l4 28" fill="var(--paper, #fff)" />
+      <Ink d="M6 34h66v18H6z" fill="var(--paper, #fff)" />
+      <Ink d="M20 34a17 4.5 0 1 0 34 0a17 4.5 0 1 0 -34 0" />
+      <Dot x={37} y={34} r={1.2} />
+      <Ink d="M64 30l-8 6" />
+      <Ink d={wob(15, 44, 2.2)} /><Ink d={wob(24, 44, 2.2)} />
+      <Face x={86} y={30} r={9} phones />
+      <Ink d="M74 12v-6l6-1v6M74 12a2 2 0 1 1 -2 -1.5M80 11a2 2 0 1 1 -2 -1.5" soft />
+      {t && <Hand x={6} y={62} size={6.5}>start · stop</Hand>}
+      {t && <Hand x={50} y={62} size={6.5}>가장자리만!</Hand>}
     </>),
   },
   projector: {
-    label: "프리스타일 & 스탠바이미", vb: "0 0 100 66",
+    label: "빔프로젝터 (팝콘 캐릭터)", vb: "0 0 100 66",
     draw: (t) => (<>
-      <Ink d="M8 22c0-5 22-5 22 0v20c0 5-22 5-22 0z" />
-      <Ink d={wob(19, 32, 5)} />
-      <Ink d="M6 38c2 11 24 11 26 0M13 50h12l-2 7h-8z" />
-      <Ink d="M30 27l28-15M30 36l28 10" dash="2.5 3" />
-      <Ink d="M58 6c11 0 22 0 34 1l-1 36c-11 0-22 0-33-1z" />
-      <Ink d="M70 32V16l9 16V16" accent />
-      <Ink d="M78 46h12l-1 18H78z" />
-      <Ink d="M80.5 60l3.5-4 3.5 4z" />
-      {t && <Hand x={64} y={62} size={7.5} anchor="end">AirPlay</Hand>}
+      <Ink d="M8 58h18M17 58v-7" />
+      <Ink d="M9 36a8 9 0 1 0 16 0a8 9 0 1 0 -16 0" fill="var(--paper, #fff)" />
+      <Ink d="M14 36a3 3 0 1 0 6 0a3 3 0 1 0 -6 0" />
+      <Ink d="M24 30l24-20M25 40l23-12" dash="2.5 3" />
+      <Ink d="M48 4h44v28H48z" />
+      <Ink d="M64 26V12l12 14V12" />
+      <Ink d="M64 46h18l-2.5 18h-13z" fill="var(--paper, #fff)" />
+      <Ink d="M64 46c-2-5 2-8 5-6 1-4 7-4 8 0 3-2 7 1 5 6" fill="var(--paper, #fff)" />
+      <Ink d="M68 53q1.3 1.5 2.6 0M75 53q1.3 1.5 2.6 0M70 58q2 1.6 4 0" />
+      {t && <Hand x={30} y={64} size={7}>다락방 천장!</Hand>}
+    </>),
+  },
+  stanbyme: {
+    label: "스탠바이미 & 아이폰 미러링", vb: "0 0 100 66",
+    draw: (t) => (<>
+      <Ink d="M12 6h42v28H12z" fill="var(--paper, #fff)" />
+      <Ink d="M27 26V14l12 12V14" />
+      <Ink d="M33 34v22M22 58h22M24 58a2 2 0 1 0 0.1 0M42 58a2 2 0 1 0 0.1 0" />
+      <Ink d="M70 22h16v30H70zM76 48h4" fill="var(--paper, #fff)" />
+      <Ink d="M58 24c-3 3-3 8 0 11M63 21c-5 5-5 12 0 17" soft />
+      <Ink d="M74 34q1.2 1.4 2.4 0M80 34q1.2 1.4 2.4 0M76 39q2 1.6 4 0" />
+      {t && <Hand x={60} y={64} size={7}>4자리 암호</Hand>}
+    </>),
+  },
+  induction: {
+    label: "인덕션", vb: "0 0 100 66",
+    draw: (t) => (<>
+      <Ink d="M8 24h70v16H8z" fill="var(--paper, #fff)" />
+      <Ink d="M14 30a12 3 0 1 0 24 0a12 3 0 1 0 -24 0M46 30a12 3 0 1 0 24 0a12 3 0 1 0 -24 0" soft />
+      <Ink d="M52 36h.1M58 36h.1M64 36h.1" />
+      <Ink d="M80 46c-2-6 0-10 4-10l2 6" />
+      {t && <Hand x={74} y={58} size={8}>톡톡!</Hand>}
+      {t && <Hand x={8} y={58} size={7.5}>잠금 해제 → 두 번 터치</Hand>}
     </>),
   },
 
-  /* ---- 표지 메인 일러스트 ---- */
+  /* ---- 표지 ---- */
   hero: {
     label: "표지", vb: "0 0 300 230",
     draw: (t) => (<>
-      <Ink d={wob(240, 44, 17)} fill="var(--accent)" />
-      <Ink d="M240 14v-7M240 81v-7M210 44h-7M277 44h-7M219 23l-5-5M261 65l5 5M261 23l5-5M219 65l-5 5" />
-      <Ink d="M30 46c4-4 8-4 11 0 2.4-4 6.6-4 10 0M66 30c3-3 6-3 8 0 2-3 5-3 7 0" />
-      <Ink d="M150 70V46h11v32" />
-      <Ink d="M155 40c-4-6 4-8 0-14s4-8 0-14" soft />
-      <Ink d="M80 96c17-19 33-33 50-46 17 13 33 27 48 46" />
-      <Ink d="M92 172c-1-30-1-56 1-82 25-2 49-2 74 0 2 26 2 52 0 82z" fill="var(--paper)" />
-      <Ink d="M94 106h72M94 121h72M94 136h72M94 151h72" soft />
-      <Ink d="M112 92v14M140 92v14M104 106v15M126 106v15M152 106v15M112 121v15M140 121v15M104 136v15M126 136v15M152 136v15M112 151v15M140 151v15" soft />
-      <Ink d={wob(129, 76, 8)} />
-      <Ink d="M129 68v16M121 76h16" />
-      <Ink d="M100 112h16v17h-16zM108 112v17M100 120.5h16" fill="var(--bg)" />
-      <Ink d="M146 112h16v17h-16zM154 112v17M146 120.5h16" fill="var(--bg)" />
-      <Ink d="M118 172v-24c0-8 5.5-12 11.5-12s11.5 4 11.5 12v24" fill="var(--bg)" />
-      <Dot x={136} y={158} r={1.6} />
-      <Ink d="M130 50V34l11 4.5-11 4.5" accent />
-      <Ink d="M172 172l3-15h15l3 15z" />
-      <Ink d="M182 157c-7-9-5-19 0-24 5 6 5 15 0 24zM182 157c4-8 12-11 17-9-2 7-9 11-17 9zM182 159c-6-5-14-5-17-1 4 5 11 5 17 1z" />
-      <Ink d="M214 172v-21M203 151c13-1 27-1 40 0M240 151v21" />
-      <Ink d="M211 135h17v8c0 5-3.5 8-8.5 8s-8.5-3-8.5-8z" fill="var(--paper)" />
-      <Ink d="M228 137c5.5 0 5.5 7.5 0 7.5" />
-      <Dot x={216.5} y={141} r={0.9} /><Dot x={222.5} y={141} r={0.9} />
-      <Ink d="M217 146c1.2 1.2 3 1.2 4.2 0" />
-      <Ink d="M215 129c-3-4 3-6 0-10M223 129c-3-4 3-6 0-10" soft />
-      <Ink d="M18 173c60-2 200-2 268 0" />
-      <Ink d="M0 196c12-8 24-8 36 0s24 8 36 0 24-8 36 0 24 8 36 0 24-8 36 0 24 8 36 0 24-8 36 0 24 8 36 0 24-8 36 0" />
-      <Ink d="M18 214c10-6 20-6 30 0M90 216c10-6 20-6 30 0M170 214c10-6 20-6 30 0M240 216c10-6 20-6 30 0" soft />
-      {t && <Hand x={135} y={46} size={7} accent anchor="middle">5</Hand>}
+      <Ink d={wob(250, 40, 14)} />
+      <Ink d="M250 16v-6M250 70v-6M226 40h-6M280 40h-6M233 23l-4-4M267 57l4 4M267 23l4-4M233 57l-4 4" />
+      <Ink d="M34 44c4-4 8-4 11 0 2.4-4 6.6-4 10 0M70 28c3-3 6-3 8 0 2-3 5-3 7 0" />
+      <Ink d="M80 100c18-22 34-36 52-50 18 14 34 28 52 50" />
+      <Ink d="M92 176V96h80v80z" fill="var(--paper, #fff)" />
+      <Ink d="M92 112h80M92 128h80M92 144h80M92 160h80M108 96v16M140 96v16M124 112v16M156 112v16M108 128v16M140 128v16M124 144v16M156 144v16M108 160v16M140 160v16" soft />
+      <Ink d={wob(132, 78, 9)} fill="var(--paper, #fff)" />
+      <Ink d="M132 69v18M123 78h18" />
+      <Ink d="M100 112h18v18h-18zM109 112v18M100 121h18" fill="var(--bg, #fff)" />
+      <Ink d="M146 112h18v18h-18zM155 112v18M146 121h18" fill="var(--bg, #fff)" />
+      <Ink d="M120 176v-24c0-8 5-12 12-12s12 4 12 12v24" fill="var(--bg, #fff)" />
+      <Dot x={139} y={162} r={1.6} />
+      <Ink d="M158 64V44h12v32" fill="var(--paper, #fff)" />
+      <Face x={204} y={128} r={13} />
+      <Body x={204} y={141} h={34} />
+      <Ink d="M212 150c6-4 10-12 12-20M222 128l3-4 3 3" />
+      <Ink d="M58 176v-20M48 156c13-1 27-1 40 0M85 156v20" />
+      <Ink d="M56 140h16v8c0 5-3 8-8 8s-8-3-8-8z" fill="var(--paper, #fff)" />
+      <Ink d="M72 142c5 0 5 7 0 7" />
+      <Ink d="M60 145q1.2 1.4 2.4 0M66 145q1.2 1.4 2.4 0M62 150q1.6 1.4 3.2 0" />
+      <Ink d="M60 134c-3-4 3-6 0-10M68 134c-3-4 3-6 0-10" soft />
+      <Ink d="M246 176c0-10 4-16 10-18M262 176c0-8-2-14-8-18M254 176v-22" />
+      <Ink d="M18 176c60-2 200-2 268 0" />
+      <Ink d="M30 190c3-4 5-4 7 0M96 196c3-4 5-4 7 0M180 192c3-4 5-4 7 0M250 198c3-4 5-4 7 0" soft />
+      {t && <Hand x={204} y={98} size={10} anchor="middle">어서 와요!</Hand>}
     </>),
   },
 
@@ -307,19 +432,22 @@ const ART = {
       <Ink d="M0 56c30 6 52 2 80 10s44 22 76 24 58-6 84 4 40 22 60 26" />
       <Ink d="M10 30c10-6 20-6 30 0M60 22c10-6 20-6 30 0M130 34c10-6 20-6 30 0M200 40c10-6 20-6 30 0M250 60c10-6 20-6 30 0" soft />
       <Ink d="M98 120c20-2 60-6 100 0" dash="3 4" />
-      <Ink d="M225 101c6-10 18-10 24 0M226 101v6M248 101v6" />
     </>),
   },
 };
 
-const ART_LABELS = Object.fromEntries(Object.entries(ART).filter(([k]) => !["hero", "localMap"].includes(k)).map(([k, v]) => [k, v.label]));
+const ART_LABELS = Object.fromEntries(Object.entries(ART).filter(([k]) => !["hero", "localMap", "binGeneral", "binFood", "binRecycle"].includes(k)).map(([k, v]) => [k, v.label]));
 const ICON_LABELS = {
   noSmoke: "금연", moon: "정숙 / 밤", trash: "분리수거", brick: "벽돌담", door: "문", house: "집", key: "열쇠", coffee: "커피",
   water: "정수기 / 물", record: "턴테이블", projector: "빔프로젝터", wifi: "와이파이", bluetooth: "블루투스", plug: "충전기",
   medkit: "비상약", towel: "수건", umbrella: "우산", basket: "세탁바구니", lock: "잠금", thermo: "냉난방", stairs: "계단", car: "주차", wave: "바다", pin: "장소", instagram: "인스타그램", sparkle: "기타",
 };
 
+/* 직접 올린 그림: 렌더할 때마다 GuidebookStudio가 채워 줘요 ({이름: dataURL}) */
+let ART_IMG = {};
+
 function Art({ name, text = true, className, style }) {
+  if (ART_IMG[name]) return <img src={ART_IMG[name]} alt="" className={`gs-artsvg gs-artimg ${className || ""}`} style={style} />;
   const a = ART[name];
   if (!a) return null;
   return (
@@ -331,7 +459,7 @@ function Art({ name, text = true, className, style }) {
 
 /* 수칙·기기 그림: 손그림이 있으면 손그림, 없으면 라인 아이콘 */
 function Visual({ name, text, className }) {
-  return ART[name] ? <Art name={name} text={text} className={className} /> : <span className={`gs-visual-icon ${className || ""}`}><Icon name={name} size={34} stroke={1.8} /></span>;
+  return ART[name] || ART_IMG[name] ? <Art name={name} text={text} className={className} /> : <span className={`gs-visual-icon ${className || ""}`}><Icon name={name} size={34} stroke={1.8} /></span>;
 }
 
 /* ---------- 샘플 데이터: 안목5감도 ---------- */
@@ -341,33 +469,33 @@ const SAMPLE = {
   theme: "butter",
   name: "안목5감도",
   nameEn: "ANMOK 5 GAMDO",
-  tagline: "바다 앞, 다섯 가지 감각이 쉬어 가는 집",
-  welcome: "먼 길 오시느라 고생 많으셨어요. 커피 향과 파도 소리 사이에서 천천히, 느슨하게 머물다 가세요. 궁금한 건 언제든 편하게 물어봐 주세요.",
-  story: "안목5감도는 다섯 가지 감각이 쉬어 가는 바닷가 집이에요. 문을 열면 파도 소리가, 아침에는 커피 향이, 오후에는 오래된 벽돌의 따뜻한 결이 먼저 반겨 줘요. 서두를 것 없는 하루를 위해 작은 것까지 골라 두었어요.",
+  tagline: "제주 애월 수산리, 다섯 가지 감각이 쉬어 가는 집",
+  welcome: "안목5감도에 오신 걸 환영해요. 커피 한 잔, 좋아하는 LP 한 장과 함께 천천히 쉬어 가세요. 궁금한 건 언제든 편하게 물어봐 주세요.",
+  story: "안목5감도는 제주 애월읍 수산리, 고즈넉한 마을의 독채예요. 아침엔 엄마와 딸이 차려 주는 조식을, 낮엔 작은 정원을, 밤엔 턴테이블의 재즈를 즐겨 보세요. 서두를 것 없는 하루를 위해 작은 것까지 골라 두었어요.",
   checkIn: "15:00",
   checkOut: "11:00",
   wifiSsid: "U+Net8118",
   wifiPw: "ABD#3EA4H0",
   bluetooth: "Rose-24",
-  instagram: "",
-  hostContact: "010-3233-****",
+  instagram: "anmok5gamdo",
+  hostContact: "010-3233-**** (Kate)",
   guideUrl: "",
-  signoff: "Have a slow day by the sea.",
+  signoff: "Enjoy your stay!",
   bleed: 3,
   format: "tri",
   artMode: "line",
   i18n: {
     en: {
-      tagline: "A house by the sea where all five senses get to rest",
-      welcome: "Welcome — we hope the trip was easy. Slow down between the smell of coffee and the sound of the waves. If you need anything, just ask.",
-      story: "Anmok 5 Gamdo is a seaside house where all five senses get to rest. Open the door and the waves greet you first; in the morning it's coffee, in the afternoon the warm texture of old brick. We picked every small thing for an unhurried day.",
-      signoff: "Have a slow day by the sea.",
+      tagline: "Susan-ri, Aewol, Jeju — a house where all five senses get to rest",
+      welcome: "Welcome to Anmok5gamdo. Take it slow with a cup of coffee and your favorite LP. If you need anything, just ask.",
+      story: "Anmok5gamdo is a private house in the quiet village of Susan-ri, Aewol, Jeju. Wake up to a homemade breakfast by a mother-daughter team, relax in the little garden, and end the day with jazz on the turntable.",
+      signoff: "Enjoy your stay!",
     },
     zh: {
-      tagline: "海边的小屋，让五感都慢下来",
-      welcome: "一路辛苦了。在咖啡香和海浪声之间，慢慢地、放松地住下吧。有任何需要随时问我们。",
-      story: "安木5感度是一座让五感都能休息的海边小屋。推开门先听见海浪，早晨是咖啡香，午后是老砖墙温暖的纹理。为了不必匆忙的一天，连小细节都为您准备好了。",
-      signoff: "在海边慢慢度过一天吧。",
+      tagline: "济州涯月水山里，让五感都慢下来的小屋",
+      welcome: "欢迎来到安木5感度。泡一杯咖啡，放一张喜欢的黑胶，慢慢休息吧。有任何需要随时问我们。",
+      story: "安木5感度是济州涯月邑水山里安静村庄里的独栋民宿。早上享用母女亲手准备的早餐，白天在小花园休息，晚上听唱机里的爵士乐。为了不必匆忙的一天，连小细节都为您准备好了。",
+      signoff: "祝您入住愉快！",
     },
   },
   amenities: [
@@ -384,71 +512,128 @@ const SAMPLE = {
       keywords: "세탁,빨래,수건,세탁바구니,laundry,towel,towels,basket,洗衣,脏衣篮,毛巾",
       tr: { en: { name: "Laundry basket", location: "Round basket by the living room bathroom door (laundry area)" }, zh: { name: "脏衣篮", location: "客厅卫生间门口（洗衣间）的圆形篮子" } } },
   ],
-  spots: [
-    { id: "s1", name: "안목해변 커피거리", desc: "해변을 따라 카페가 늘어선 거리. 바다를 보며 커피 한 잔 하기 좋아요.",
-      tr: { en: { name: "Anmok Beach Coffee Street", desc: "A row of cafés along the beach — perfect for coffee with a sea view." }, zh: { name: "安木海边咖啡街", desc: "沿着海滩排列的咖啡街，适合看着海喝杯咖啡。" } } },
-    { id: "s2", name: "강릉항", desc: "안목해변 바로 옆 작은 항구. 해 질 녘 산책하기 좋아요.",
-      tr: { en: { name: "Gangneung Port", desc: "A small harbor right next to Anmok Beach. Lovely for a sunset walk." }, zh: { name: "江陵港", desc: "紧挨着安木海边的小港口，适合傍晚散步。" } } },
-    { id: "s3", name: "솔바람다리", desc: "강릉항과 남항진을 잇는 다리. 밤 조명이 예뻐요.",
-      tr: { en: { name: "Solbaram Bridge", desc: "A bridge linking Gangneung Port and Namhangjin. Pretty when it's lit up at night." }, zh: { name: "松风桥", desc: "连接江陵港和南项津的桥，夜晚灯光很美。" } } },
+  faq: [
+    { id: "f1", q: "전기차 충전소가 숙소 근처에 있나요?", a: "네, 숙소에서 도보 7분 거리인 애월읍 하소로 161에 있어요.",
+      keywords: "전기차,충전소,전기차 충전,ev,electric car,electric vehicle,charging station,ev charger,电动车,充电桩,充电站",
+      tr: { en: { q: "Is there an EV charging station near the house?", a: "Yes — there's one at 161 Haso-ro, Aewol-eup, a 7-minute walk from the house." },
+            zh: { q: "民宿附近有电动车充电桩吗？", a: "有的，距离民宿步行7分钟，地址是涯月邑 하소로 161。" } } },
   ],
+  spots: [],
   rules: [
-    { id: "r2", icon: "closeDoor", title: "현관문 잠금", desc: "문을 닫고 도어핸들을 아래로 돌리며 살짝 누른 뒤, 터치패드의 #을 눌러 잠가 주세요.",
-      keywords: "현관,현관문,문,잠금,잠그,도어락,도어,lock,door,doorlock,lock the door,门,门锁,锁门,大门",
-      tr: { en: { title: "Locking the front door", desc: "Close the door, turn the handle down while pressing gently, then tap # on the touchpad." }, zh: { title: "大门上锁", desc: "关上门后，将门把手往下转并轻轻按压，再按触控面板上的 #。" } } },
-    { id: "r1", icon: "noSmoke", title: "금연 · 화기 금지", desc: "실내와 실외 모두 금연이에요. 촛불 등 불을 쓰는 것도 삼가 주세요.",
-      keywords: "담배,흡연,금연,화기,불,촛불,캠프파이어,불꽃,smoke,smoking,cigarette,vape,fire,candle,flame,吸烟,抽烟,烟,明火,蜡烛",
-      tr: { en: { title: "No smoking · no open flames", desc: "No smoking inside or outside. Please don't use candles or any open flame." }, zh: { title: "禁烟 · 禁止明火", desc: "室内外均禁止吸烟，也请勿使用蜡烛等明火。" } } },
-    { id: "r6", icon: "noCooking", title: "냄새 강한 조리는 삼가 주세요", desc: "청국장, 생선·고기 구이, 튀김처럼 냄새가 강하게 배는 요리는 삼가 주세요.",
-      keywords: "요리,조리,고기,생선,굽기,구이,튀김,청국장,삼겹살,냄새,연기,cook,cooking,bbq,grill,fry,fish,meat,smell,做饭,烤肉,烤鱼,油炸,做菜,油烟",
-      tr: { en: { title: "No strong-smelling cooking", desc: "Please avoid dishes whose smell lingers, like cheonggukjang, grilled fish or meat, and deep-fried food." }, zh: { title: "请勿烹饪气味重的食物", desc: "请避免清麴酱、烤鱼烤肉、油炸等气味浓重的料理。" } } },
-    { id: "r3", icon: "trashBags", title: "분리수거 · 음식물 쓰레기", desc: "일반쓰레기와 재활용은 나눠 담고, 음식물 쓰레기는 따로 모아 주세요.",
-      keywords: "분리수거,쓰레기,재활용,봉투,음식물,음쓰,trash,garbage,recycle,recycling,waste,bin,food waste,垃圾,分类,回收,厨余",
-      tr: { en: { title: "Recycling · food waste", desc: "Please separate general waste and recyclables, and keep food waste apart." }, zh: { title: "垃圾分类 · 厨余垃圾", desc: "一般垃圾和可回收物请分开装，厨余垃圾请单独收集。" } } },
-    { id: "r7", icon: "thermo", title: "냉난방 · 제습기", desc: "외출할 땐 냉난방을 꺼 주세요. 제습기 예약은 2시간을 넘기지 않게 맞춰 주세요.",
-      keywords: "에어컨,냉방,난방,보일러,온도,제습기,제습,에너지,aircon,air conditioner,ac,heater,heating,temperature,dehumidifier,空调,暖气,温度,除湿机,除湿",
-      tr: { en: { title: "Heating, cooling & dehumidifier", desc: "Please switch off heating or cooling when you go out. Set the dehumidifier timer to 2 hours or less." }, zh: { title: "冷暖气 · 除湿机", desc: "外出时请关闭冷暖气。除湿机定时请不要超过 2 小时。" } } },
-    { id: "r4", icon: "brickWall", title: "다락방 계단 · 벽돌담 주의", desc: "다락방 계단은 가팔라요. 아이는 꼭 보호자와 함께, 어른은 머리를 조심하세요. 벽돌담에는 기대지 마세요.",
-      keywords: "다락,다락방,계단,머리,아이,유아,벽돌,담장,벽돌담,기대,안전,위험,사진,attic,stairs,steps,head,kids,child,wall,brick,lean,safety,阁楼,楼梯,台阶,小孩,碰头,砖,墙,倚靠,危险",
-      tr: { en: { title: "Attic stairs · brick wall", desc: "The attic stairs are steep — keep little ones with an adult and mind your head. Please don't lean on the brick wall." }, zh: { title: "阁楼楼梯 · 砖墙注意", desc: "阁楼楼梯较陡，小孩请由大人陪同，大人请小心碰头。请勿倚靠砖墙。" } } },
-    { id: "r5", icon: "quietNight", title: "밤 10시 이후 정숙", desc: "이웃과 함께 사는 동네예요. 밤 10시부터는 음악과 대화 소리를 낮춰 주세요.",
-      keywords: "소음,정숙,조용,시끄,파티,음악,밤,테라스,noise,quiet,party,loud,music,night,terrace,安静,噪音,音乐,派对,晚上,露台",
-      tr: { en: { title: "Quiet after 10 pm", desc: "This is a residential neighborhood. From 10 pm, please keep music and voices low." }, zh: { title: "晚上10点后请保持安静", desc: "这里是住宅区。晚上10点后请调低音乐和说话声。" } } },
+    { id: "r2", icon: "doorLock", title: "현관문 잠금", desc: "외출·체크아웃 땐 꼭 잠가 주세요. 문을 닫고 도어핸들을 아래로 돌려 살짝 누른 뒤, 터치패드의 #을 눌러요.",
+      keywords: "현관,현관문,문,잠금,잠그,도어락,도어,외출,lock,door,doorlock,lock the door,门,门锁,锁门,大门",
+      tr: { en: { title: "Lock the front door", desc: "Always lock it when you go out or check out. Close the door, turn the handle down while pressing gently, then tap # on the touchpad." }, zh: { title: "大门上锁", desc: "外出或退房时请务必上锁。关上门后，将门把手往下转并轻轻按压，再按触控面板上的 #。" } } },
+    { id: "r1", icon: "noSmoke", title: "금연 · 화기 금지", desc: "실내·외 모든 구역이 금연이에요. 불꽃놀이, 캔들 등 불을 쓰는 것도 안 돼요.",
+      keywords: "담배,흡연,금연,화기,불,촛불,캔들,불꽃놀이,폭죽,smoke,smoking,cigarette,vape,fire,candle,flame,firework,fireworks,吸烟,抽烟,烟,明火,蜡烛,烟花",
+      tr: { en: { title: "No smoking · no open flames", desc: "The whole property, inside and out, is smoke-free. Candles, fireworks and any open flame are not allowed." }, zh: { title: "禁烟 · 禁止明火", desc: "室内外所有区域禁止吸烟，也禁止烟花、蜡烛等一切明火。" } } },
+    { id: "r6", icon: "noCooking", title: "냄새 강한 조리는 삼가 주세요", desc: "청국장·찌개·매운탕·생선/고기 구이·튀김은 삼가 주세요. 파스타·피자·라면은 괜찮아요. 식사 후엔 꼭 환기해 주세요.",
+      keywords: "요리,조리,음식,고기,생선,굽기,구이,튀김,청국장,찌개,매운탕,라면,환기,냄새,연기,cook,cooking,bbq,grill,fry,fish,meat,smell,ramen,做饭,烤肉,烤鱼,油炸,做菜,油烟,泡面",
+      tr: { en: { title: "No strong-smelling cooking", desc: "Please skip cheonggukjang, stews, spicy fish soup, grilled fish or meat and fried food. Pasta, pizza and ramen are fine. Open the windows after eating." }, zh: { title: "请勿烹饪气味重的食物", desc: "请勿做清麴酱、炖汤、辣鱼汤、烤鱼烤肉、油炸食品。意面、披萨、泡面可以。用餐后请开窗通风。" } } },
+    { id: "r3", icon: "trashBags", title: "분리수거는 꼭!", desc: "제주는 분리배출이 법으로 의무예요. 일반·음식물·재활용을 나눠 주세요. 위치는 '분리수거 안내'를 봐 주세요.",
+      keywords: "분리배출 의무,sorting,mandatory",
+      tr: { en: { title: "Please sort your waste", desc: "Waste sorting is mandatory in Jeju by law. Separate general waste, food waste and recyclables — see the waste guide for where they go." }, zh: { title: "请务必垃圾分类", desc: "济州法律规定强制垃圾分类。请分开一般垃圾、厨余垃圾和可回收物，位置见垃圾分类指南。" } } },
+    { id: "r7", icon: "energy", title: "냉난방 · 제습기", desc: "외출 땐 보일러는 '외출 모드', 에어컨은 꺼 주세요. 겨울 적정 온도는 22~24℃예요. 제습기 예약은 2시간 이내로 맞춰 주세요.",
+      keywords: "에어컨,냉방,난방,보일러,온도,외출모드,제습기,제습,에너지,aircon,air conditioner,ac,heater,heating,boiler,temperature,dehumidifier,空调,暖气,锅炉,温度,除湿机,除湿",
+      tr: { en: { title: "Heating, AC & dehumidifier", desc: "When you go out, set the boiler to 'away mode' and switch off the AC. Ideal winter temperature is 22–24°C. Keep the dehumidifier timer under 2 hours." }, zh: { title: "冷暖气 · 除湿机", desc: "外出时请将锅炉设为“外出模式”并关闭空调。冬季适宜室温为 22~24℃。除湿机定时请不要超过 2 小时。" } } },
+    { id: "r4", icon: "brickWall", title: "다락방 계단 · 벽돌담 주의", desc: "다락방 계단에서 아이가 뛰거나 장난치지 않게 살펴 주세요. 어른은 머리 조심! 벽돌담엔 기대지 마세요.",
+      keywords: "다락,다락방,계단,머리,아이,유아,벽돌,담장,벽돌담,기대,안전,위험,사진,attic,loft,stairs,steps,head,kids,child,wall,brick,lean,safety,阁楼,楼梯,台阶,小孩,碰头,砖,墙,倚靠,危险",
+      tr: { en: { title: "Attic stairs · brick wall", desc: "Keep children from running or playing on the attic stairs, and adults, mind your head! Please don't lean on the brick wall." }, zh: { title: "阁楼楼梯 · 砖墙注意", desc: "请看好小孩，不要在阁楼楼梯上奔跑打闹；大人请小心碰头！请勿倚靠砖墙。" } } },
+    { id: "r5", icon: "quietNight", title: "밤 10시 이후 정숙", desc: "주민들이 사는 조용한 마을이에요. 밤 10시부터 아침 8시까지 테라스·정원에서 큰 소리나 음악은 삼가 주세요.",
+      keywords: "소음,정숙,조용,시끄,파티,음악,밤,테라스,정원,noise,quiet,party,loud,music,night,terrace,garden,安静,噪音,音乐,派对,晚上,露台,花园",
+      tr: { en: { title: "Quiet hours 10 pm – 8 am", desc: "This is a quiet village where neighbors live. From 10 pm to 8 am, please keep noise and music down, including on the terrace and in the garden." }, zh: { title: "晚上10点后请保持安静", desc: "这是居民生活的安静村庄。晚上10点至早上8点，请勿在露台和花园大声喧哗或播放音乐。" } } },
+    { id: "r9", icon: "linen", print: false, title: "침구 · 수건 오염 주의", desc: "헤어 염색, 젖은 옷은 이염될 수 있어요. 지워지지 않는 오염은 세탁 비용이 청구될 수 있어요. 쓴 수건은 세탁바구니에 넣어 주세요.",
+      keywords: "침구,이불,베개,시트,소파,수건,염색,이염,얼룩,오염,bedding,sheet,pillow,sofa,towel,stain,dye,床单,被子,枕头,毛巾,染色,污渍",
+      tr: { en: { title: "Please keep linens clean", desc: "Hair dye and wet clothes can stain. Stains that won't come out may be charged for cleaning. Put used towels in the laundry basket." }, zh: { title: "请注意床品 · 毛巾污渍", desc: "染发、湿衣服可能会染色。无法清除的污渍可能会收取清洗费。用过的毛巾请放入脏衣篮。" } } },
+    { id: "r10", icon: "sparkle", print: false, title: "파손 · 분실", desc: "물건이 파손되면 바로 알려 주세요. 다음 손님을 위해 조치가 필요해요. 파손·도난 시 보상 책임이 생길 수 있어요.",
+      keywords: "파손,고장,깨,부서,분실,도난,보상,break,broken,damage,lost,stolen,compensation,损坏,坏了,打碎,丢失,赔偿",
+      tr: { en: { title: "Breakage & loss", desc: "If anything breaks, please tell us right away so we can fix it for the next guests. Damage or theft may require compensation." }, zh: { title: "损坏 · 丢失", desc: "物品损坏请立即告知，以便为下一位客人处理。损坏或失窃可能需要赔偿。" } } },
+    { id: "r11", icon: "closeDoor", print: false, title: "벌레 · 방충망", desc: "세스코 관리를 받지만 자연과 가까워 작은 벌레가 들어올 수 있어요. 환기할 땐 방충망과 현관문을 꼭 닫아 주세요.",
+      keywords: "벌레,곤충,모기,날파리,방충망,세스코,bug,bugs,insect,mosquito,screen,cesco,虫,虫子,蚊子,纱窗",
+      tr: { en: { title: "Bugs & window screens", desc: "We have regular CESCO pest control, but being in the countryside small bugs can get in. Keep the screens and front door closed when airing out." }, zh: { title: "虫子 · 纱窗", desc: "我们定期做 CESCO 防虫，但靠近大自然，偶尔会有小虫进来。通风时请关好纱窗和大门。" } } },
+    { id: "r12", icon: "house", print: false, title: "인원 · 방문객 · 반려동물", desc: "예약한 인원을 지켜 주세요. 사전 승인 없는 방문객·추가 숙박과 반려동물 동반은 안 돼요. 실내에선 신발을 벗어 주세요.",
+      keywords: "인원,정원,방문객,손님,친구,추가,반려동물,강아지,고양이,신발,guest,visitor,visitors,pet,pets,dog,cat,shoes,人数,访客,朋友,宠物,狗,猫,鞋",
+      tr: { en: { title: "Guests, visitors & pets", desc: "Please stick to the number of guests booked. No outside visitors or extra overnight guests without approval, and no pets. Shoes off indoors, please." }, zh: { title: "人数 · 访客 · 宠物", desc: "请遵守预订人数。未经许可不得带访客或加住，也不能携带宠物。室内请脱鞋。" } } },
+    { id: "r13", icon: "coffee", print: false, title: "주방 정리", desc: "사용한 주방용품과 식기는 간단히 세척해서 싱크대에 정리해 주세요.",
+      keywords: "설거지,식기,그릇,주방,싱크대,dishes,dish,kitchen,sink,wash,洗碗,碗,厨房,水槽",
+      tr: { en: { title: "Kitchen", desc: "Please give used cookware and dishes a quick wash and leave them by the sink." }, zh: { title: "厨房整理", desc: "用过的厨具和餐具请简单清洗后放在水槽。" } } },
+  ],
+  waste: [
+    { id: "w1", icon: "binGeneral", title: "일반 쓰레기", location: "식탁 아래 쓰레기통", desc: "제공된 유료 종량제 봉투만 써 주세요. 봉투가 가득 차면 1층 노란 문 밖에 내놓아 주세요. 몇 개만 든 봉투는 내놓지 마세요.",
+      keywords: "일반쓰레기,일반 쓰레기,종량제,봉투,노란 문,general,general waste,trash bag,paid bag,yellow door,一般垃圾,垃圾袋,黄色门",
+      tr: { en: { title: "General waste", location: "Bin under the dining table", desc: "Use only the paid bags provided. When a bag is completely full, put it outside the yellow door on the 1st floor. Please don't put out bags with only a little in them." }, zh: { title: "一般垃圾", location: "餐桌下方的垃圾桶", desc: "请只使用提供的付费专用垃圾袋。装满后放到一楼黄色门外，不要把只装了一点的袋子拿出去。" } } },
+    { id: "w2", icon: "binFood", title: "음식물 쓰레기", location: "싱크대 아래 흰색 통", desc: "음식물은 모두 흰색 통에 넣고 뚜껑을 꼭 닫아 주세요.",
+      keywords: "음식물,음쓰,음식물쓰레기,food waste,food,scraps,leftovers,厨余,厨余垃圾,剩菜",
+      tr: { en: { title: "Food waste", location: "White bucket under the sink", desc: "Put all food scraps in the white bucket and close the lid tightly." }, zh: { title: "厨余垃圾", location: "水槽下方的白色桶", desc: "请将所有食物残渣放入白色桶内，并盖紧盖子。" } } },
+    { id: "w3", icon: "binRecycle", title: "재활용", location: "인덕션 아래 수납장", desc: "종이·플라스틱·캔·유리병을 칸에 맞춰 나눠 넣어 주세요.",
+      keywords: "재활용,플라스틱,캔,유리,병,종이,페트,recycle,recycling,recyclables,plastic,can,cans,glass,bottle,paper,可回收,塑料,易拉罐,玻璃瓶,纸",
+      tr: { en: { title: "Recyclables", location: "Cabinet under the induction stove", desc: "Sort paper, plastic, cans and glass bottles into the matching compartments." }, zh: { title: "可回收物", location: "电磁炉下方的柜子", desc: "请将纸、塑料、金属罐、玻璃瓶分类放入柜子中相应的格子。" } } },
   ],
   appliances: [
     { id: "p1", icon: "smegDrip", name: "스메그 드립 커피머신",
-      steps: "스텐 피처에 물을 70%까지 받으면 머그 2잔이에요. 물탱크에 부어요.\n필터 바스켓에 종이필터를 끼우고, 원두는 1스푼 = 1컵이에요.\n전원을 켜고 콩 버튼으로 농도를 골라요. (1회 연하게 · 2회 진하게)\n3~4분이면 추출이 끝나요.",
+      steps: "스텐 피처로 물을 받아 물탱크에 부어요. (70% = 머그 2잔)\n종이필터 한 장 + 분쇄 원두를 넣어요. (1스푼 = 1잔)\n콩 버튼 1번은 연하게, 2번은 진하게.\n왼쪽 ON/OFF 버튼으로 시작, 3~4분 뒤 '삐' 소리면 완성!",
       caution: "",
-      keywords: "커피,드립,스메그,원두,필터,피처,coffee,drip,smeg,filter,beans,pitcher,咖啡,咖啡机,滤纸",
+      keywords: "커피,드립,스메그,원두,필터,피처,아로마,coffee,drip,smeg,filter,beans,pitcher,aroma,咖啡,咖啡机,滤纸",
       tr: {
-        en: { name: "Smeg drip coffee maker", steps: "Fill the steel pitcher to 70% — that's 2 mugs. Pour it into the water tank.\nPut a paper filter in the basket. Use 1 scoop of coffee per cup.\nTurn it on and pick the strength with the bean button (once = mild · twice = strong).\nBrewing takes 3–4 minutes.", caution: "" },
-        zh: { name: "Smeg 滴滤咖啡机", steps: "不锈钢壶装水到 70% = 2 马克杯，倒入水箱。\n在滤篮里放入滤纸，咖啡粉 1 勺 = 1 杯。\n打开电源，用咖啡豆按钮选择浓度（按 1 次 = 淡 · 按 2 次 = 浓）。\n3~4 分钟即可萃取完成。", caution: "" },
+        en: { name: "Smeg drip coffee maker", steps: "Open the lid and fill the water tank using the steel pitcher. (70% of the pitcher = 2 mugs)\nPut in one paper filter and add ground coffee. (1 scoop = 1 cup)\nBean-shaped aroma button: once for mild, twice (2 beans) for strong.\nPress the ON/OFF button on the left to start. It beeps after 3–4 minutes — enjoy!", caution: "" },
+        zh: { name: "Smeg 滴滤咖啡机", steps: "打开盖子，用不锈钢壶接水倒入水箱。（壶装 70% = 2 马克杯）\n放入一张滤纸，加入咖啡粉。（1 勺 = 1 杯）\n咖啡豆形香浓按钮：按 1 次淡，按 2 次（2 颗豆）浓。\n按左侧电源（ON/OFF）开始萃取，3~4 分钟后“哔”一声就好了！", caution: "" },
       } },
     { id: "p2", icon: "cowayFaucet", name: "코웨이 노블 정수기",
-      steps: "컵을 가까이 대면 모션 센서가 감지해 파우셋이 나와요.\n온수는 45℃ · 70℃ · 85℃, 냉수는 120ml씩 나와요.\n파우셋은 1분 뒤 자동으로 들어가요.",
+      steps: "컵을 가까이 대면 파우셋이 앞으로 나와요.\n온수: 온수 → 물방울 버튼, 잠시 예열 (45·70·85℃)\n냉수: 120ml 버튼을 누르면 반 컵이 나와요.\n1분 뒤 파우셋이 자동으로 들어가요.",
       caution: "파우셋을 손으로 밀어 넣지 마세요.",
       keywords: "정수기,코웨이,마실 물,식수,온수,냉수,뜨거운 물,파우셋,water,hot water,cold water,drinking,purifier,coway,faucet,净水器,饮水机,热水,冷水,喝水",
       tr: {
-        en: { name: "Coway Noble water purifier", steps: "Bring your cup close and the motion sensor pushes the faucet out.\nHot water at 45°C, 70°C or 85°C; cold water comes in 120 ml.\nThe faucet goes back in by itself after 1 minute.", caution: "Please don't push the faucet in by hand." },
-        zh: { name: "Coway Noble 净水器", steps: "把杯子靠近，感应器会让出水口自动伸出。\n热水可选 45℃、70℃、85℃，冷水每次 120ml。\n出水口 1 分钟后会自动收回。", caution: "请勿用手推回出水口。" },
+        en: { name: "Coway Noble water purifier", steps: "Bring a cup close and the motion sensor pops the faucet out.\nHot water: press Hot (온수) then the water-drop button, and wait a moment while it heats. (45 · 70 · 85°C)\nCold water: the button is set to 120 ml — about half a cup.\nThe faucet goes back in by itself 1 minute after you finish.", caution: "Please don't push the faucet in by hand." },
+        zh: { name: "Coway Noble 净水器", steps: "把杯子靠近，感应器会让出水口向前伸出。\n热水：按温水（온수）键再按水滴键，稍等加热。（45 · 70 · 85℃）\n冷水：按键设定为 120ml，约半杯。\n接完水 1 分钟后出水口会自动收回。", caution: "请勿用手推回出水口。" },
       } },
-    { id: "p3", icon: "turntable", name: "턴테이블",
-      steps: "커버를 열어요.\nLP는 가장자리만 잡아서 올려요.\nStart/Stop 버튼으로 재생하고 멈춰요.\n다 들은 LP는 커버에 넣어 보관해 주세요.",
-      caution: "톤암과 바늘은 직접 만지지 마세요.",
-      keywords: "턴테이블,엘피,레코드,lp판,lp,vinyl,record,turntable,唱片,黑胶,唱机",
+    { id: "p3", icon: "turntable", name: "턴테이블 & 클립쉬 스피커",
+      steps: "커버를 열고, LP는 가장자리만 잡아 고무판 위에 올려요.\nstart를 누르면 톤암이 내려가고 클립쉬 스피커에서 음악이 나와요.\nstop을 누르면 톤암이 제자리로 돌아가요.\n다 들은 LP는 원래 커버에 넣어 주세요.",
+      caution: "톤암과 바늘은 만지지 마세요. (고장 원인)",
+      keywords: "턴테이블,엘피,레코드,lp판,lp,클립쉬,스피커,음악,재즈,vinyl,record,turntable,klipsch,speaker,jazz,唱片,黑胶,唱机,音箱",
       tr: {
-        en: { name: "Turntable", steps: "Open the cover.\nHold the LP by its edges only.\nUse the Start/Stop button to play and stop.\nPut the LP back in its sleeve when you're done.", caution: "Please don't touch the tonearm or needle." },
-        zh: { name: "黑胶唱机", steps: "打开盖子。\n拿唱片时只捏边缘。\n用 Start/Stop 按钮播放和停止。\n听完后请把唱片放回封套。", caution: "请勿直接触碰唱臂和唱针。" },
+        en: { name: "Turntable & Klipsch speakers", steps: "Gently open the acrylic dust cover.\nHold the LP by its edges and place it on the rubber mat in the middle.\nPress start at the bottom — the tonearm moves onto the record and music plays from the connected Klipsch speakers.\nPress stop and the tonearm returns. Put the LP back in its original sleeve when you're done.", caution: "Please don't touch the tonearm or needle — it can break." },
+        zh: { name: "黑胶唱机 & Klipsch 音箱", steps: "轻轻打开亚克力防尘盖。\n只捏唱片边缘，放在中间的橡胶垫上。\n按下方 start，唱臂会自动落下，已连接的 Klipsch 音箱就会播放音乐。\n按 stop 唱臂会自动归位。听完请把唱片放回原来的封套。", caution: "请勿触碰唱臂和唱针，容易损坏。" },
       } },
-    { id: "p4", icon: "projector", name: "빔프로젝터 & 스탠바이미",
-      steps: "삼성 더 프리스타일 빔프로젝터는 넷플릭스가 연결돼 있어요.\n아이폰을 숙소 와이파이에 연결해요.\n아이폰 제어센터 → 화면 미러링 → LG webOS ART10AKPL을 선택해요. (AirPlay)\n화면에 뜬 4자리 암호를 아이폰에 입력하면 연결돼요.",
+    { id: "p4", icon: "projector", name: "빔프로젝터 (더 프리스타일)",
+      steps: "거실 창틀 맨 왼쪽에 두고 렌즈캡을 연 뒤 리모컨 전원 ON.\n180° 거치대로 벽·천장을 맞추고 Netflix 선택. (다락방 천장 추천!)",
+      caution: "개인 계정은 퇴실 전에 로그아웃해 주세요.",
+      keywords: "프리스타일,빔,프로젝터,빔프로젝터,천장,렌즈,렌즈캡,영화,넷플릭스,projector,freestyle,ceiling,lens,movie,netflix,投影仪,投影,天花板,电影",
+      tr: {
+        en: { name: "Projector (The Freestyle)", steps: "Place it on the far-left window frame in the living room, open the lens cap and press power on the remote. (It's usually fully charged.)\nTilt the 180° cradle anywhere from wall to ceiling and pick Netflix. The white attic ceiling is our favorite!", caution: "If you signed in to Watcha, Apple TV or other personal accounts, please log out before check-out." },
+        zh: { name: "投影仪（The Freestyle）", steps: "放在客厅窗框最左侧，打开镜头盖，按遥控器电源。（通常已充满电）\n用 180° 旋转支架对准墙面或天花板，选择 Netflix。推荐阁楼的白色天花板！", caution: "如果登录了 Watcha、Apple TV 等个人账号，退房前请退出。" },
+      } },
+    { id: "p6", icon: "stanbyme", print: false, name: "스탠바이미 & 아이폰 미러링",
+      steps: "넷플릭스가 연결돼 있어요. 리모컨으로 켜고 골라 보세요.\n아이폰 미러링: 제어센터 → 화면 미러링 → LG webOS ART10AKPL 선택.\n화면에 뜬 4자리 암호를 아이폰에 입력하면 연결돼요.",
       caution: "개인 계정으로 로그인했다면 퇴실 전에 로그아웃해 주세요.",
-      keywords: "프리스타일,스탠바이미,빔,프로젝터,티비,tv,넷플릭스,미러링,에어플레이,아이폰,영화,암호,projector,freestyle,stanbyme,netflix,mirroring,mirror,airplay,iphone,movie,投影仪,电视,镜像,投屏,电影",
+      keywords: "스탠바이미,티비,tv,미러링,화면 미러링,에어플레이,아이폰,암호,넷플릭스,stanbyme,stanby me,mirroring,mirror,screen mirroring,airplay,iphone,code,电视,镜像,投屏,屏幕镜像,苹果手机",
       tr: {
-        en: { name: "Projector & StanbyME", steps: "The Samsung Freestyle projector is already signed in to Netflix.\nConnect your iPhone to the house Wi-Fi.\niPhone Control Center → Screen Mirroring → choose LG webOS ART10AKPL. (AirPlay)\nEnter the 4-digit code shown on screen into your iPhone.", caution: "If you signed in with your own account, please log out before check-out." },
-        zh: { name: "投影仪 & StanbyME", steps: "三星 The Freestyle 投影仪已登录 Netflix。\n让 iPhone 连接民宿 Wi-Fi。\niPhone 控制中心 → 屏幕镜像 → 选择 LG webOS ART10AKPL。（AirPlay）\n在 iPhone 上输入屏幕显示的 4 位密码即可连接。", caution: "如果登录了个人账号，退房前请退出。" },
+        en: { name: "StanbyME & iPhone mirroring", steps: "Netflix is already connected — turn it on with the remote and enjoy.\niPhone mirroring: Control Center → Screen Mirroring → LG webOS ART10AKPL.\nEnter the 4-digit code shown on screen into your iPhone.", caution: "If you signed in to personal accounts, please log out before check-out." },
+        zh: { name: "StanbyME & iPhone 投屏", steps: "已连接 Netflix，用遥控器打开即可观看。\niPhone 投屏：控制中心 → 屏幕镜像 → 选择 LG webOS ART10AKPL。\n在 iPhone 上输入屏幕显示的 4 位密码即可连接。", caution: "如果登录了个人账号，退房前请退出。" },
+      } },
+    { id: "p5", icon: "induction", print: false, name: "인덕션",
+      steps: "잠금 버튼을 눌러 잠금을 해제해요.\n전원 버튼을 빠르게 두 번 터치하면 켜져요.",
+      caution: "",
+      keywords: "인덕션,전기레인지,레인지,가스,불,조리,냄비,induction,stove,cooktop,hob,电磁炉,炉子,灶",
+      tr: {
+        en: { name: "Induction stove", steps: "Press the lock button to unlock it.\nTouch the power button twice quickly to turn it on.", caution: "" },
+        zh: { name: "电磁炉", steps: "先按锁定键解锁。\n快速连按两次电源键即可开启。", caution: "" },
       } },
   ],
+  brand: {
+    nameEn: "Anmok Stay", nameKo: "안목5감도", place: "Aewol, Jeju",
+    sloganKo: "아침이 기다려지는 집", sloganEn: "Breakfast worth waking up for",
+    oneLine: "엄마와 딸이 차려 주는 조식으로 하루를 여는, 애월 수산리의 재즈 흐르는 독채",
+    target: "30~50대 가족 · 외국인 손님 약 70%",
+    diff: "호주 요리학교 출신 딸과 꽃집을 하던 엄마의 홈메이드 조식 (함박 스테이크·샐러드·수프·커피)\n작은 정원과 프라이빗 조식 공간\n영감을 주는 복층",
+    words: "따뜻함, 정성, 느긋함",
+    meaning: "오감으로 만족하는 편안한 숙소",
+    colors: { main: "#5A3E2B", base: "#F4EDE1", sub: "#8A9A7B", point: "#E8B44C" },
+    logo: "plate", logoImg: "", logoOnGuide: false, reviewUrl: "",
+    sticker: { size: 50, shape: "circle", cut: true, types: ["logo", "review", "breakfast", "thanks", "insta"], out: "home", look: "classic" },
+  },
+  diag: {
+    def: [1, 2, 1, 1, 1],
+    brand: [0, 1, 0, 0, 1],
+  },
   ai: { provider: "local", apiKey: "", model: "" },
 };
 
@@ -460,8 +645,8 @@ const ED = {
     checkoutBadge: "체크아웃", copyPw: "비밀번호 복사", copied: "복사됨",
     essentials: "자주 찾는 물건", essentialsSub: "필요한 건 여기 있어요", stay: "머무는 시간",
     rulesLead: "모두가 편히 쉬어 갈 수 있도록, 몇 가지만 부탁드려요.", host: "호스트 연락처", hostNote: "급한 일은 언제든 전화나 문자 주세요.",
-    howLead: "집안 곳곳에 붙어 있던 설명서를 한곳에 모았어요.", caution: "Caution", ask: "질문을 입력하세요",
-    chips: ["와이파이 비번 알려줘", "충전기·어댑터 어디 있어요?", "우산 있어요?", "현관문 어떻게 잠가요?", "커피머신 어떻게 써요?", "아이폰 화면 미러링 방법"],
+    howLead: "집안 곳곳에 붙어 있던 설명서를 한곳에 모았어요.", waste: "분리수거 안내", wasteSub: "제주는 분리배출이 법으로 의무예요.", caution: "Caution", ask: "질문을 입력하세요",
+    chips: ["와이파이 비번 알려줘", "현관문 어떻게 잠가요?", "쓰레기는 어떻게 버려요?", "커피머신 어떻게 써요?", "턴테이블 사용법", "아이폰 화면 미러링 방법"],
   },
   en: {
     tabs: ["Welcome & Essentials", "House Rules", "Appliances How-To", "AI Concierge"],
@@ -469,8 +654,8 @@ const ED = {
     checkoutBadge: "Check-out", copyPw: "Copy password", copied: "Copied",
     essentials: "Essentials", essentialsSub: "Where to find things", stay: "Your stay",
     rulesLead: "A few small requests so everyone can rest easy.", host: "Host", hostNote: "Call or text any time if something comes up.",
-    howLead: "All the little manuals from around the house, in one place.", caution: "Caution", ask: "Type your question",
-    chips: ["What's the Wi-Fi password?", "Where's the plug adapter?", "Is there an umbrella?", "How do I lock the front door?", "How do I use the coffee maker?", "How do I mirror my iPhone?"],
+    howLead: "All the little manuals from around the house, in one place.", waste: "Waste & recycling", wasteSub: "Waste sorting is mandatory in Jeju by law.", caution: "Caution", ask: "Type your question",
+    chips: ["What's the Wi-Fi password?", "How do I lock the front door?", "How do I sort the trash?", "How do I use the coffee maker?", "How does the turntable work?", "How do I mirror my iPhone?"],
   },
   zh: {
     tabs: ["Welcome & Essentials", "House Rules", "Appliances How-To", "AI Concierge"],
@@ -478,15 +663,15 @@ const ED = {
     checkoutBadge: "退房", copyPw: "复制密码", copied: "已复制",
     essentials: "常用物品", essentialsSub: "需要的东西都在这里", stay: "入住时间",
     rulesLead: "为了让大家都能好好休息，拜托几件小事。", host: "房东联系方式", hostNote: "有急事请随时来电或发短信。",
-    howLead: "把家里各处的说明书集中到了这里。", caution: "Caution", ask: "请输入问题",
-    chips: ["Wi-Fi 密码是多少？", "转换插头在哪里？", "有雨伞吗？", "大门怎么上锁？", "咖啡机怎么用？", "iPhone 怎么投屏？"],
+    howLead: "把家里各处的说明书集中到了这里。", waste: "垃圾分类", wasteSub: "济州法律规定强制垃圾分类。", caution: "Caution", ask: "请输入问题",
+    chips: ["Wi-Fi 密码是多少？", "大门怎么上锁？", "垃圾怎么分类？", "咖啡机怎么用？", "唱机怎么用？", "iPhone 怎么投屏？"],
   },
 };
 const DEVICES = { desktop: { label: "Desktop", w: 1280 }, ipad: { label: "iPad", w: 820 }, mobile: { label: "Mobile", w: 390 } };
 
 /* 번역 대상 */
 const TR_TOP = ["tagline", "welcome", "story", "signoff"];
-const TR_LISTS = { amenities: ["name", "location"], spots: ["name", "desc"], rules: ["title", "desc"], appliances: ["name", "steps", "caution"] };
+const TR_LISTS = { faq: ["q", "a"], amenities: ["name", "location"], spots: ["name", "desc"], rules: ["title", "desc"], waste: ["title", "location", "desc"], appliances: ["name", "steps", "caution"] };
 
 const tx = (item, field, lang) => (lang !== "ko" && (item.tr?.[lang]?.[field] || "").trim()) || item[field];
 const txTop = (d, field, lang) => (lang !== "ko" && (d.i18n?.[lang]?.[field] || "").trim()) || d[field];
@@ -525,6 +710,7 @@ const LANGS = {
       local: (list) => `근처에서 이런 곳을 추천해요.\n${list}`,
       rule: (r) => `**${r.title}** — ${r.desc}`,
       rulesAll: (list) => `이용 수칙이에요.\n${list}`,
+      wasteAll: (list) => `제주는 분리배출이 의무예요. 이렇게 나눠 주세요.\n${list}`,
       appliance: (name, steps) => `**${name}** 사용법이에요.\n${steps}`,
       howtoAll: (names) => `안내해 드릴 수 있는 기기는 ${names} 예요. 어떤 걸 알려 드릴까요?`,
       hello: (n) => `반가워요! ${n}에서 편히 쉬고 계신가요? 궁금한 걸 물어보세요.`,
@@ -554,6 +740,7 @@ const LANGS = {
       local: (list) => `A few favorites nearby:\n${list}`,
       rule: (r) => `**${r.title}** — ${r.desc}`,
       rulesAll: (list) => `Here are the house rules:\n${list}`,
+      wasteAll: (list) => `Waste sorting is mandatory in Jeju. Here's how:\n${list}`,
       appliance: (name, steps) => `How to use the **${name}**:\n${steps}`,
       howtoAll: (names) => `I can walk you through: ${names}. Which one?`,
       hello: (n) => `Hello! Enjoying your stay at ${n}? Ask me anything.`,
@@ -583,6 +770,7 @@ const LANGS = {
       local: (list) => `附近推荐：\n${list}`,
       rule: (r) => `**${r.title}** — ${r.desc}`,
       rulesAll: (list) => `入住须知：\n${list}`,
+      wasteAll: (list) => `济州法律规定强制垃圾分类，请这样分：\n${list}`,
       appliance: (name, steps) => `**${name}** 使用方法：\n${steps}`,
       howtoAll: (names) => `我可以介绍：${names}。想了解哪一个？`,
       hello: (n) => `您好！欢迎入住${n}，有问题随时问我。`,
@@ -602,6 +790,7 @@ const BUILTIN_INTENTS = [
   { id: "instagram", kw: ["인스타", "인스타그램", "sns", "instagram", "insta", "ig", "照片墙", "ins"] },
   { id: "local", kw: ["근처", "주변", "추천", "가볼", "산책", "맛집", "카페", "놀거리", "nearby", "around", "recommend", "walk", "cafe", "café", "visit", "附近", "周边", "推荐", "散步", "咖啡馆", "好去处"] },
   { id: "amenitiesAll", kw: ["비품", "어디", "위치", "where", "location", "在哪", "位置"] },
+  { id: "wasteAll", kw: ["분리수거", "쓰레기", "분리배출", "trash", "garbage", "waste", "recycling", "垃圾", "分类", "回收"] },
   { id: "rulesAll", kw: ["규칙", "수칙", "주의사항", "rule", "rules", "规则", "须知"] },
   { id: "howtoAll", kw: ["기기", "가전", "사용법", "appliance", "how to use", "电器", "怎么用"] },
   { id: "thanks", kw: ["고마", "감사", "thank", "thanks", "谢谢"] },
@@ -622,6 +811,12 @@ function scoreKw(q, kws) {
   return score;
 }
 
+/* 질문 문장에서 뽑는 보조 키워드 (조사 떼고, 흔한 말은 빼고) */
+const FAQ_STOP = ["숙소", "근처", "근방", "주변", "어디", "어디에", "있나", "있어", "혹시", "가능", "어떻게", "여기", "이곳", "있는지", "알려", "주세요"];
+const faqTokens = (text) => (text || "").toLowerCase().split(/[\s?!.,·]+/)
+  .map((w) => w.replace(/(에서|으로|이나|이랑|하고|나요|까요|어요|아요|이에요|예요|이|가|은|는|을|를|에|의|도|로|요)$/, ""))
+  .filter((w) => w.length >= 2 && !FAQ_STOP.includes(w));
+
 function localAnswer(question, d, lang) {
   const L = LANGS[lang];
   const A = L.a;
@@ -629,7 +824,12 @@ function localAnswer(question, d, lang) {
   const names = (item, field) => ["ko", "en", "zh"].map((l) => (tx(item, field, l) || "").toLowerCase());
   const cands = BUILTIN_INTENTS.map((it) => ({ type: it.id, score: scoreKw(q, it.kw) }));
   d.rules.forEach((r) => cands.push({ type: "rule", item: r, score: scoreKw(q, [...splitKw(r.keywords), ...names(r, "title")]) * 1.1 }));
+  (d.waste || []).forEach((w) => cands.push({ type: "waste", item: w, score: scoreKw(q, [...splitKw(w.keywords), ...names(w, "title")]) * 1.25 }));
   d.appliances.forEach((a) => cands.push({ type: "appliance", item: a, score: scoreKw(q, [...splitKw(a.keywords), ...names(a, "name")]) * 1.2 }));
+  (d.faq || []).forEach((f) => {
+    const auto = scoreKw(q, ["ko", "en", "zh"].flatMap((l) => faqTokens(tx(f, "q", l))));
+    cands.push({ type: "faq", item: f, score: scoreKw(q, [...splitKw(f.keywords), ...names(f, "q")]) * 1.4 + (auto >= 3 ? auto : 0) });
+  });
   d.amenities.forEach((a) => cands.push({ type: "amenity", item: a, score: scoreKw(q, [...splitKw(a.keywords), ...names(a, "name")]) * 1.3 }));
   cands.sort((x, y) => y.score - x.score);
   const best = cands[0];
@@ -654,8 +854,18 @@ function localAnswer(question, d, lang) {
       const a = best.item;
       return A.amenity(tx(a, "name", lang), tx(a, "location", lang)) + noteIf(hasTx(a, "name", lang) && hasTx(a, "location", lang));
     }
+    case "faq": {
+      const f = best.item;
+      return (tx(f, "a", lang) || A.fallback(d.hostContact)) + noteIf(hasTx(f, "a", lang));
+    }
     case "rulesAll":
       return A.rulesAll(d.rules.map((r) => `· ${tx(r, "title", lang)} — ${tx(r, "desc", lang)}`).join("\n")) + noteIf(allTx(d.rules, ["title", "desc"]));
+    case "wasteAll":
+      return A.wasteAll((d.waste || []).map((w) => `· ${tx(w, "title", lang)} — ${tx(w, "location", lang)}: ${tx(w, "desc", lang)}`).join("\n"));
+    case "waste": {
+      const w = best.item;
+      return A.rule({ title: tx(w, "title", lang), desc: `${tx(w, "location", lang)} · ${tx(w, "desc", lang)}` });
+    }
     case "howtoAll":
       return A.howtoAll(d.appliances.map((a) => tx(a, "name", lang)).join(", ")) + noteIf(allTx(d.appliances, ["name"]));
     case "rule": {
@@ -679,9 +889,11 @@ function buildSystemPrompt(d, lang) {
     wifi: { ssid: d.wifiSsid, password: d.wifiPw || "(not provided — ask the host)" },
     bluetoothSpeaker: d.bluetooth, instagram: igUrl(d.instagram) || "(none)",
     hostContact: d.hostContact || "(message the host via the booking platform)",
+    faq: (d.faq || []).filter((f) => f.q && f.a).map((f) => ({ question: f.q, answer: f.a })),
     whereThingsAre: d.amenities.map((a) => ({ item: a.name, location: a.location || "(unknown — ask the host)" })),
     nearby: d.spots.map((s) => ({ name: s.name, note: s.desc })),
     houseRules: d.rules.map((r) => ({ title: r.title, detail: r.desc })),
+    wasteSorting: (d.waste || []).map((w) => ({ type: w.title, where: w.location, how: w.desc })),
     appliances: d.appliances.map((a) => ({ name: a.name, steps: stepsOf(a.steps), caution: a.caution || "" })),
   };
   return [
@@ -823,6 +1035,264 @@ const PANEL_TAGS = {
   tri: { outside: ["안쪽으로 접히는 날개", "뒷표지", "표지"], inside: ["펼친 면 왼쪽", "펼친 면 가운데", "펼친 면 오른쪽 (날개 안쪽)"] },
 };
 
+/* =====================================================================
+   숙소 진단 (7개 항목) · 브랜드 키트 · 로고 스티커
+   ===================================================================== */
+const DIAG = [
+  { id: "def", title: "브랜드 정의", sub: "누구를 위한, 어떤 곳인가", tool: { tab: "brand", label: "브랜드 키트에서 정리하기" }, q: [
+    ["숙소를 한 문장으로 말할 수 있어요", "장소 + 손님이 얻는 경험 + 차별점 한 가지로 한 문장을 만들어 보세요. 6가지를 다 넣으면 아무것도 기억에 남지 않아요."],
+    ["주로 오는 손님(타깃)을 알고 있어요", "예약 기록에서 손님 유형, 연령대, 국적 비율을 정리해 보세요. 광고와 안내 언어가 여기서 정해져요."],
+    ["다른 숙소와 다른 점을 3가지 댈 수 있어요", "'감성 인테리어'처럼 흔한 말 대신, 우리만 할 수 있는 구체적인 사실을 적어 보세요."],
+    ["숙소를 표현하는 '느낌' 단어 3개가 있어요", "정원·복층 같은 '무엇이 있는지'가 아니라 따뜻함·정성처럼 '어떤 느낌인지'로 정하세요."],
+    ["이름에 담긴 이야기를 한 줄로 말할 수 있어요", "이름의 뜻을 한 줄로 정리해 소개글과 안내문 첫머리에 넣으세요."],
+  ] },
+  { id: "brand", title: "브랜드 표현", sub: "로고 · 색 · 이름이 일관된가", tool: { tab: "brand", label: "로고·색 만들기" }, q: [
+    ["로고가 있고, 어디서나 같은 모양으로 써요", "로고 하나를 정해 인스타 프로필, 리스팅, 안내문에 똑같이 쓰세요."],
+    ["대표 색 1~2개가 정해져 있어요", "메인 색과 바탕 색만 먼저 정해도 사진과 안내문 분위기가 맞춰져요."],
+    ["인스타 · 리스팅 · 안내문의 분위기가 비슷해요", "세 곳을 나란히 놓고 색과 글씨체가 같은지 비교해 보세요."],
+    ["손님 손에 닿는 것(포장·메뉴·어메니티)에 로고가 있어요", "조식 메뉴 카드, 포장 스티커처럼 사진에 찍히는 곳부터 로고를 넣으세요."],
+    ["대표 이름이 하나로 정해져 있어요", "한글·영어 이름이 섞이면 검색이 나뉘어요. 대표 이름 하나와 보조 이름을 정하세요."],
+  ] },
+  { id: "listing", title: "첫인상 (리스팅)", sub: "사진 · 제목 · 소개글", tool: null, q: [
+    ["대표 사진 한 장만 봐도 어떤 숙소인지 알 수 있어요", "가장 큰 차별점(예: 조식 테이블)을 첫 번째 사진으로 두세요."],
+    ["리스팅 제목에 이 집만의 특징이 들어가 있어요", "지역 + 차별점 + 숙소 형태 순서로 제목을 바꿔 보세요."],
+    ["소개글 첫 두 줄에 손님이 얻는 경험이 나와요", "시설 나열보다 '아침에 무엇을 하게 되는지'를 먼저 쓰세요."],
+    ["사진이 밝고 선명하며 10장 이상이에요", "오전 자연광에서 다시 찍고, 공간마다 넓은 컷과 디테일 컷을 하나씩 두세요."],
+    ["주요 손님 언어로 된 소개글이 있어요", "외국인 손님이 많다면 영어 소개글을 먼저 다듬으세요."],
+  ] },
+  { id: "price", title: "가격과 상품", sub: "타깃에 맞는 가격 · 우리만의 상품", tool: null, q: [
+    ["비슷한 숙소와 비교해서 가격을 정했어요", "같은 지역·비슷한 규모 숙소 5곳의 주중·주말 가격을 표로 정리해 보세요."],
+    ["주중 · 주말 · 성수기 가격이 나뉘어 있어요", "요일과 시즌별로 가격을 나누면 비수기 예약이 늘어요."],
+    ["숙소만의 추가 상품이 있어요", "조식, 기념품, 장기 숙박 할인처럼 우리 강점을 상품으로 만들어 보세요."],
+    ["왜 이 가격인지 소개에 드러나요", "가격에 포함된 것(조식, 프라이빗 공간 등)을 소개글에 분명히 쓰세요."],
+  ] },
+  { id: "guest", title: "손님 경험", sub: "체크인부터 퇴실까지", tool: { tab: "leaflet", label: "가이드북 만들기" }, q: [
+    ["체크인 · 와이파이 · 기기 사용법을 묻지 않고 알 수 있어요", "가이드북과 모바일 안내로 자주 묻는 것을 미리 알려 주세요."],
+    ["외국어 안내가 있어요", "영어·중국어 안내를 함께 두면 문의가 줄어요."],
+    ["이 집만의 순간을 느낄 장치가 있어요", "웰컴 카드, 음악, 향처럼 기억에 남는 작은 장치를 하나 정하세요."],
+    ["퇴실 안내가 명확해요", "퇴실 시간과 쓰레기·문 잠금 방법을 한 장에 정리해 두세요."],
+  ] },
+  { id: "ops", title: "응대와 운영", sub: "문의 · 반복 질문 · 일정", tool: { tab: "mobile", label: "AI 컨시어지 테스트" }, q: [
+    ["문의에 보통 1시간 안에 답해요", "자주 오는 질문은 자동 응답으로 먼저 답하게 해 보세요."],
+    ["자주 받는 질문의 답이 미리 안내돼 있어요", "와이파이·주차·쓰레기처럼 반복되는 질문을 목록으로 만들어 안내에 넣으세요."],
+    ["미리 써 둔 답변 문구가 있어요", "예약 확정, 체크인 전날, 퇴실 후 메시지 3개부터 템플릿으로 만드세요."],
+    ["청소 · 체크아웃 일정이 한눈에 관리돼요", "예약 달력과 청소 일정을 한 곳에서 보도록 정리하세요."],
+  ] },
+  { id: "review", title: "후기와 재방문", sub: "리뷰 · 답글 · 다시 오게 하는 장치", tool: { tab: "brand", label: "리뷰 요청 스티커 만들기" }, q: [
+    ["최근 3개월 동안 리뷰가 꾸준히 달려요", "퇴실 다음 날 감사 메시지와 함께 리뷰를 부탁해 보세요."],
+    ["리뷰에 답글을 달아요", "좋은 리뷰에도, 아쉬운 리뷰에도 이틀 안에 짧게 답해 주세요."],
+    ["리뷰를 부탁하는 장치가 있어요 (스티커 · 메시지)", "리뷰 QR이 들어간 스티커를 조식 테이블이나 웰컴 카드에 붙여 보세요."],
+    ["다시 온 손님이 있거나 재방문 혜택이 있어요", "재방문 할인 코드나 작은 선물을 정해 두세요."],
+  ] },
+];
+const DIAG_OPTS = [["예", 2], ["일부", 1], ["아니오", 0]];
+
+function diagScore(answers, sec) {
+  const a = (answers || {})[sec.id] || [];
+  const vals = sec.q.map((_, i) => a[i]).filter((v) => v === 0 || v === 1 || v === 2);
+  if (!vals.length) return null;
+  const sum = vals.reduce((x, y) => x + y, 0);
+  return Math.round((sum / (2 * vals.length)) * 5 * 2) / 2;
+}
+
+function Radar({ scores, colors }) {
+  const n = DIAG.length, cx = 160, cy = 150, R = 105;
+  const pt = (i, r) => {
+    const ang = -Math.PI / 2 + (i * 2 * Math.PI) / n;
+    return [cx + Math.cos(ang) * r, cy + Math.sin(ang) * r];
+  };
+  const ring = (k) => DIAG.map((_, i) => pt(i, (R * k) / 5).map((v) => v.toFixed(1)).join(",")).join(" ");
+  const poly = DIAG.map((sec, i) => pt(i, (R * (scores[sec.id] || 0)) / 5).map((v) => v.toFixed(1)).join(",")).join(" ");
+  return (
+    <svg viewBox="-40 0 400 300" className="dg-radar" role="img" aria-label="진단 점수 차트">
+      {[1, 2, 3, 4, 5].map((k) => <polygon key={k} points={ring(k)} fill="none" stroke="#d9d4c8" strokeWidth={k === 5 ? 1.4 : 0.8} />)}
+      {DIAG.map((_, i) => { const [x, y] = pt(i, R); return <line key={i} x1={cx} y1={cy} x2={x} y2={y} stroke="#e3dfd5" strokeWidth="0.8" />; })}
+      <polygon points={poly} fill={colors.point} fillOpacity=".35" stroke={colors.main} strokeWidth="2" strokeLinejoin="round" />
+      {DIAG.map((sec, i) => {
+        const v = scores[sec.id];
+        const [x, y] = pt(i, (R * (v || 0)) / 5);
+        const [lx, ly] = pt(i, R + 22);
+        return (
+          <g key={sec.id}>
+            {v != null && <circle cx={x} cy={y} r="3.2" fill={colors.main} />}
+            <text x={lx} y={ly} textAnchor={Math.abs(lx - cx) < 8 ? "middle" : lx > cx ? "start" : "end"} dominantBaseline="middle" fontSize="11" fontWeight="700" fill={v == null ? "#aaa59a" : "#1d1d1b"}>
+              {sec.title.replace(" (리스팅)", "")}{v != null ? ` ${v}` : ""}
+            </text>
+          </g>
+        );
+      })}
+    </svg>
+  );
+}
+
+function mixHex(a, b, t) {
+  const pa = a.replace("#", ""), pb = b.replace("#", "");
+  const c = [0, 2, 4].map((i) => Math.round(parseInt(pa.substr(i, 2), 16) * (1 - t) + parseInt(pb.substr(i, 2), 16) * t));
+  return "#" + c.map((v) => v.toString(16).padStart(2, "0")).join("");
+}
+const brandTheme = (b) => {
+  const c = (b && b.colors) || {};
+  return { label: "브랜드 색", note: "브랜드 키트에서 정한 색", bg: c.base || "#F4EDE1", ink: c.main || "#3a2a1e", paper: mixHex(c.base || "#F4EDE1", "#ffffff", 0.6), accent: mixHex(c.point || "#E8B44C", c.main || "#5A3E2B", 0.45), line: "rgba(60,40,30,.18)" };
+};
+
+let _uid = 0;
+/* 로고: 둥근 배지 · 위 아래로 이름이 둘러져요 */
+function BrandLogo({ b, kind, style }) {
+  const id = React.useMemo(() => `bl${++_uid}`, []);
+  if (kind === "custom" && b.logoImg) return <img src={b.logoImg} alt={`${b.nameEn} 로고`} className="bk-logo bk-logo-img" style={style} />;
+  if (kind === "custom") kind = "plate";
+  const c = b.colors;
+  const name = (b.nameEn || "").toUpperCase();
+  const place = (b.place || "").toUpperCase();
+  const sw = { stroke: c.main, strokeWidth: 3, strokeLinecap: "round", strokeLinejoin: "round", fill: "none" };
+  return (
+    <svg viewBox="0 0 200 200" style={style} className="bk-logo" role="img" aria-label={`${b.nameEn} 로고`}>
+      <defs>
+        <path id={`${id}t`} d="M30 100a70 70 0 0 1 140 0" />
+        <path id={`${id}b`} d="M24 100a76 76 0 0 0 152 0" />
+      </defs>
+      <circle cx="100" cy="100" r="96" fill={c.base} stroke={c.main} strokeWidth="3" />
+      <circle cx="100" cy="100" r="86" fill="none" stroke={c.main} strokeWidth="1" opacity=".5" />
+      {kind !== "word" && <>
+        <text fontFamily="'Cormorant Garamond', serif" fontWeight="700" fontSize="19" letterSpacing="3.5" fill={c.main}><textPath href={`#${id}t`} startOffset="50%" textAnchor="middle">{name}</textPath></text>
+        <text fontFamily="Pretendard, sans-serif" fontWeight="600" fontSize="10" letterSpacing="3" fill={c.main}><textPath href={`#${id}b`} startOffset="50%" textAnchor="middle">{place}</textPath></text>
+      </>}
+      {kind === "plate" && <>
+        <circle cx="100" cy="108" r="40" fill="#fff" {...{ stroke: c.main, strokeWidth: 3 }} />
+        <circle cx="100" cy="108" r="30" {...sw} strokeWidth="1.4" opacity=".55" />
+        <path d="M78 118a22 22 0 0 1 44 0z" fill={c.point} stroke={c.main} strokeWidth="2.4" strokeLinejoin="round" />
+        <path d="M100 86v-7M84 93l-5-5M116 93l5-5" {...sw} strokeWidth="2.4" />
+        <path d="M80 118h40" {...sw} strokeWidth="2.4" />
+        <path d="M48 88v40M43 88v12a5 5 0 0 0 10 0V88" {...sw} strokeWidth="2.4" />
+        <path d="M152 128V88c6 4 7 16 0 22" {...sw} strokeWidth="2.4" />
+      </>}
+      {kind === "house" && <>
+        <path d="M62 150V104l38-30 38 30v46z" fill="#fff" {...{ stroke: c.main, strokeWidth: 3, strokeLinejoin: "round" }} />
+        <path d="M54 110l46-38 46 38" {...sw} />
+        <circle cx="100" cy="100" r="8" {...sw} strokeWidth="2.4" />
+        <path d="M100 92v16M92 100h16" {...sw} strokeWidth="1.6" />
+        <path d="M88 150v-20a12 12 0 0 1 24 0v20" fill={c.point} stroke={c.main} strokeWidth="2.4" />
+        <path d="M62 124h18M120 124h18M62 137h18M120 137h18" {...sw} strokeWidth="1.2" opacity=".55" />
+        <circle cx="142" cy="66" r="15" fill={c.main} />
+        <circle cx="142" cy="66" r="5" fill={c.point} />
+        <path d="M44 150h112" {...sw} />
+        <path d="M50 150c0-10 4-16 9-18M60 150c0-8-2-13-6-16" stroke={c.sub} strokeWidth="2.4" strokeLinecap="round" fill="none" />
+      </>}
+      {kind === "word" && <>
+        <text x="100" y="96" textAnchor="middle" fontFamily="'Cormorant Garamond', serif" fontStyle="italic" fontWeight="700" fontSize="40" fill={c.main}>{(b.nameEn || "").split(" ")[0]}</text>
+        <text x="100" y="124" textAnchor="middle" fontFamily="Pretendard, sans-serif" fontWeight="700" fontSize="13" letterSpacing="6" fill={c.main}>{(b.nameEn || "").split(" ").slice(1).join(" ").toUpperCase() || "STAY"}</text>
+        <path d="M86 140h22v6a11 11 0 0 1-22 0zM108 142c6 0 6 7 0 7" fill={c.point} stroke={c.main} strokeWidth="2.4" strokeLinejoin="round" />
+        <path d="M92 134c-2-3 2-4 0-7M100 134c-2-3 2-4 0-7" stroke={c.main} strokeWidth="1.6" strokeLinecap="round" fill="none" />
+        <text x="100" y="58" textAnchor="middle" fontFamily="Pretendard, sans-serif" fontWeight="600" fontSize="9" letterSpacing="3" fill={c.main}>{place}</text>
+      </>}
+    </svg>
+  );
+}
+
+const SHOP_BLEED = 2; // 인쇄소용 도련(mm): 칼선 밖으로 바탕색을 이만큼 더 깔아요
+
+const STICKER_TYPES = {
+  logo: "로고",
+  review: "리뷰 요청",
+  breakfast: "조식 · 굿모닝",
+  thanks: "감사 인사",
+  gift: "포장 · 기념품",
+  slogan: "슬로건 (한글)",
+  insta: "인스타 팔로우",
+};
+
+/* 스티커 스타일: 브랜드 색을 바탕으로 분위기만 바꿔요 */
+const STICKER_LOOKS = {
+  classic: { label: "기본", sub: "깔끔한 라인", colors: (c) => c },
+  vintage: { label: "빈티지", sub: "크라프트 · 점선 링", colors: (c) => ({ ...c, base: mixHex(c.base, "#C9A878", 0.4), main: mixHex(c.main, "#2B1B10", 0.25) }) },
+  modern: { label: "모던", sub: "단색 면 · 굵은 고딕", colors: (c) => ({ ...c, base: c.main, main: "#FFFFFF" }) },
+};
+
+const star4 = (x, y, r) => `M${x} ${y - r}Q${x} ${y} ${x + r} ${y}Q${x} ${y} ${x} ${y + r}Q${x} ${y} ${x - r} ${y}Q${x} ${y} ${x} ${y - r}z`;
+
+function StickerDeco({ look, shape, c }) {
+  const round = shape === "circle";
+  if (look === "vintage") return (
+    <svg className="bk-deco" viewBox="0 0 100 100" aria-hidden="true">
+      {round
+        ? <circle cx="50" cy="50" r="42" fill="none" stroke={c.main} strokeWidth="1.3" strokeLinecap="round" strokeDasharray="0.01 2.6" />
+        : <rect x="7.5" y="7.5" width="85" height="85" rx="6" fill="none" stroke={c.main} strokeWidth="1.3" strokeLinecap="round" strokeDasharray="0.01 2.6" />}
+      {(round ? [[7.2, 50], [92.8, 50]] : [[7.5, 7.5], [92.5, 7.5], [7.5, 92.5], [92.5, 92.5]]).map(([x, y]) => <path key={`${x}${y}`} d={star4(x, y, 2.6)} fill={c.main} />)}
+    </svg>
+  );
+  if (look === "modern") return <i className="bk-bar" style={{ background: c.point }} />;
+  return null;
+}
+
+function Sticker({ b: b0, type, size, shape, cut, ig, shop, look = "classic" }) {
+  const LK = STICKER_LOOKS[look] ? look : "classic";
+  const b = { ...b0, colors: STICKER_LOOKS[LK].colors(b0.colors) };
+  const c = b.colors;
+  const box = { width: `${size}mm`, height: `${size}mm`, borderRadius: shape === "circle" ? "50%" : "5mm", background: c.base, color: c.main, borderColor: c.main };
+  if (shop) { cut = false; box.boxShadow = `0 0 0 ${SHOP_BLEED}mm ${c.base}`; }
+  const sc = `${shop ? "shop" : ""} sty-${LK} ${shape === "circle" ? "" : "sq"}`;
+  const k = size / 50; // 글자 크기 기준 (50mm = 1)
+  const fs = (pt) => ({ fontSize: `${(pt * k).toFixed(2)}pt` });
+  let inner;
+  if (type === "logo") return <div className={`bk-st logo ${cut ? "cut" : ""} ${sc}`} style={{ ...box, background: shop ? c.base : "transparent", borderColor: "transparent" }}><BrandLogo b={b} kind={b.logo} style={{ width: "100%", height: "100%" }} /></div>;
+  if (type === "review") inner = (<>
+    <b style={fs(11)}>Enjoyed your stay?</b>
+    {b.reviewUrl ? <QRCode text={b.reviewUrl} size={`${(size * 0.34).toFixed(1)}mm`} /> : <span className="bk-heart" style={fs(20)}>♥</span>}
+    <em style={fs(8.5)}>Leave us a review</em>
+    <small style={fs(6)}>{b.nameEn}</small>
+  </>);
+  if (type === "breakfast") inner = (<>
+    <i className="bk-sun" style={{ width: `${size * 0.26}mm`, height: `${size * 0.13}mm`, background: c.point, borderColor: c.main }} />
+    <b style={fs(13)}>Good morning!</b>
+    <em style={fs(7.5)}>Homemade breakfast<br />by Mom &amp; Daughter</em>
+    <small style={fs(6)}>{b.nameEn}</small>
+  </>);
+  if (type === "thanks") inner = (<>
+    <b className="serif" style={fs(17)}>Thank you</b>
+    <em style={fs(7.5)}>for staying with us</em>
+    <span className="bk-dot" style={{ background: c.point }} />
+    <small style={fs(6.5)}>{b.nameEn} · {b.place}</small>
+  </>);
+  if (type === "gift") inner = (<>
+    <small style={fs(6.5)}>MADE WITH LOVE AT</small>
+    <b className="serif" style={fs(15)}>{b.nameEn}</b>
+    <em style={fs(7)}>{b.sloganEn}</em>
+  </>);
+  if (type === "insta") inner = (<>
+    <b style={fs(11)}>Follow us</b>
+    {igUrl(ig) ? <QRCode text={igUrl(ig)} size={`${(size * 0.34).toFixed(1)}mm`} /> : <span className="bk-ig" style={{ width: `${size * 0.3}mm`, height: `${size * 0.3}mm` }}><Icon name="instagram" size={48} stroke={2.4} /></span>}
+    <em style={fs(igHandle(ig).length > 14 ? 6.5 : 8)}>{igHandle(ig) ? `@${igHandle(ig)}` : "@instagram"}</em>
+    <small style={fs(6)}>{b.nameEn}</small>
+  </>);
+  if (type === "slogan") inner = (<>
+    <b className="ko" style={fs(12)}>{b.sloganKo}</b>
+    <span className="bk-dot" style={{ background: c.point }} />
+    <small style={fs(6.5)}>{b.nameKo}</small>
+  </>);
+  return <div className={`bk-st ${cut ? "cut" : ""} ${sc}`} style={box}><StickerDeco look={LK} shape={shape} c={c} />{inner}</div>;
+}
+
+/* 올린 그림을 최대 1000px로 줄여 dataURL로 (저장 공간 절약, PNG 투명 배경 유지) */
+const fileToArt = (file) => new Promise((resolve, reject) => {
+  const r = new FileReader();
+  r.onerror = reject;
+  r.onload = () => {
+    if (file.type === "image/svg+xml") return resolve(r.result); // SVG는 벡터 그대로 (인쇄 선명)
+    const im = new Image();
+    im.onerror = () => reject(new Error("이미지를 읽지 못했어요"));
+    im.onload = () => {
+      const k = Math.min(1, 1000 / Math.max(im.width || 1000, im.height || 1000));
+      const c = document.createElement("canvas");
+      c.width = Math.max(1, Math.round((im.width || 1000) * k));
+      c.height = Math.max(1, Math.round((im.height || 1000) * k));
+      c.getContext("2d").drawImage(im, 0, 0, c.width, c.height);
+      resolve(file.type === "image/jpeg" ? c.toDataURL("image/jpeg", 0.86) : c.toDataURL("image/png"));
+    };
+    im.src = r.result;
+  };
+  r.readAsDataURL(file);
+});
+
 export default function GuidebookStudio() {
   useFonts();
 
@@ -834,6 +1304,9 @@ export default function GuidebookStudio() {
     return SAMPLE;
   });
   const [tab, setTab] = useState("leaflet");
+  const [printMode, setPrintMode] = useState("leaflet");
+  const [diagOpen, setDiagOpen] = useState("def");
+  const [artMsg, setArtMsg] = useState("");
   const [side, setSide] = useState("outside");
   const [lang, setLang] = useState("ko");
   const [mobileTab, setMobileTab] = useState("guide");
@@ -859,7 +1332,8 @@ export default function GuidebookStudio() {
   const chatEndRef = useRef(null);
   const panelRefs = useRef({});
 
-  const theme = THEMES[data.theme] || THEMES.butter;
+  const allThemes = { ...THEMES, brand: brandTheme(data.brand) };
+  const theme = allThemes[data.theme] || THEMES.butter;
   const L = LANGS[lang];
   const themeVars = { "--bg": theme.bg, "--ink": theme.ink, "--paper": theme.paper, "--accent": theme.accent, "--line": theme.line };
   const bleed = Number(data.bleed) || 0;
@@ -869,11 +1343,15 @@ export default function GuidebookStudio() {
   const trimH = fmt === "book" ? PAGE_H : 210;
   const sheetW = trimW + bleed * 2;
   const sheetH = trimH + bleed * 2;
-  const pageSize = bleed ? `${sheetW}mm ${sheetH}mm` : fmt === "book" ? "A3 landscape" : "A4 landscape";
+  const pageSize = printMode === "sticker" ? "210mm 297mm" : bleed ? `${sheetW}mm ${sheetH}mm` : fmt === "book" ? "A3 landscape" : "A4 landscape";
 
   useEffect(() => {
     const { ai, ...rest } = data;
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...rest, ai: { ...ai, apiKey: "" } }));
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...rest, ai: { ...ai, apiKey: "" } }));
+    } catch (e) {
+      setArtMsg("브라우저 저장 공간이 가득 찼어요. 큰 그림을 줄이거나 몇 개를 원래대로 돌려 주세요.");
+    }
   }, [data]);
 
   useEffect(() => {
@@ -963,7 +1441,26 @@ export default function GuidebookStudio() {
       : "카카오 앱 키가 아직 연결되지 않았어요. 지금은 이 브라우저에만 저장돼요.");
   };
 
-  const printPdf = () => { setTab("leaflet"); setTimeout(() => window.print(), 120); };
+  const printPdf = () => { setPrintMode("leaflet"); setTab("leaflet"); setTimeout(() => window.print(), 120); };
+  const printStickers = () => { setPrintMode("sticker"); setTimeout(() => { window.print(); setPrintMode("leaflet"); }, 150); };
+  const brand = { ...SAMPLE.brand, ...(data.brand || {}), colors: { ...SAMPLE.brand.colors, ...((data.brand || {}).colors || {}) }, sticker: { ...SAMPLE.brand.sticker, ...((data.brand || {}).sticker || {}) } };
+  const setBrand = (patch) => setData((d) => ({ ...d, brand: { ...brand, ...patch } }));
+  const setBrandColor = (k, v) => setBrand({ colors: { ...brand.colors, [k]: v } });
+  const setSticker = (patch) => setBrand({ sticker: { ...brand.sticker, ...patch } });
+  const [logoMsg, setLogoMsg] = useState("");
+  const uploadLogo = async (file) => {
+    if (!file) return;
+    try { const url = await fileToArt(file); setLogoMsg(""); setBrand({ logoImg: url, logo: "custom" }); }
+    catch (e) { setLogoMsg(e.message || "이미지를 읽지 못했어요"); }
+  };
+  const guideLogo = (cls) => (brand.logoOnGuide ? <span className={cls}><BrandLogo b={brand} kind={brand.logo} style={{ width: "100%", height: "100%" }} /></span> : null);
+  const diag = data.diag || {};
+  const setAnswer = (sid, i, v) => setData((d) => {
+    const cur = [...(((d.diag || {})[sid]) || [])];
+    cur[i] = cur[i] === v ? undefined : v;
+    return { ...d, diag: { ...(d.diag || {}), [sid]: cur } };
+  });
+  const diagScores = Object.fromEntries(DIAG.map((sec) => [sec.id, diagScore(diag, sec)]));
 
   const copyWifi = async () => {
     const text = data.wifiPw || data.wifiSsid;
@@ -1068,6 +1565,9 @@ export default function GuidebookStudio() {
           <div className="gs-item-head">
             {visuals && <VisualPicker value={it.icon} options={visuals} onChange={(v) => updateItem(list, it.id, "icon", v)} />}
             <input className="gs-item-title" value={getItem(it, fields[0].key)} onChange={(e) => setItemField(list, it.id, fields[0].key, e.target.value)} placeholder={origPh(it[fields[0].key], fields[0].ph)} />
+            {(list === "rules" || list === "appliances") && (
+              <label className="gs-printchk" title="인쇄 리플렛에 넣기"><input type="checkbox" checked={it.print !== false} onChange={(e) => updateItem(list, it.id, "print", e.target.checked)} />인쇄</label>
+            )}
             <ItemTools onUp={() => moveItem(list, it.id, -1)} onDown={() => moveItem(list, it.id, 1)} onRemove={() => removeItem(list, it.id)} first={i === 0} last={i === data[list].length - 1} />
           </div>
           {fields.slice(1).map((f) => (f.rows
@@ -1084,8 +1584,9 @@ export default function GuidebookStudio() {
     </>
   );
 
-  const ruleVisuals = { ...Object.fromEntries(["noSmoke", "closeDoor", "noCooking", "trashBags", "brickWall", "quietNight"].map((k) => [k, `그림 · ${ART[k].label}`])), ...Object.fromEntries(Object.entries(ICON_LABELS).map(([k, v]) => [k, `아이콘 · ${v}`])) };
-  const appVisuals = { ...Object.fromEntries(["smegDrip", "cowayFaucet", "turntable", "projector"].map((k) => [k, `도해 · ${ART[k].label}`])), ...Object.fromEntries(Object.entries(ICON_LABELS).map(([k, v]) => [k, `아이콘 · ${v}`])) };
+  const ruleVisuals = { ...Object.fromEntries(["doorLock", "noSmoke", "closeDoor", "noCooking", "trashBags", "energy", "brickWall", "quietNight", "linen"].map((k) => [k, `그림 · ${ART[k].label}`])), ...Object.fromEntries(Object.entries(ICON_LABELS).map(([k, v]) => [k, `아이콘 · ${v}`])) };
+  const appVisuals = { ...Object.fromEntries(["smegDrip", "cowayFaucet", "turntable", "projector", "stanbyme", "induction"].map((k) => [k, `도해 · ${ART[k].label}`])), ...Object.fromEntries(Object.entries(ICON_LABELS).map(([k, v]) => [k, `아이콘 · ${v}`])) };
+  const wasteVisuals = { ...Object.fromEntries(["binGeneral", "binFood", "binRecycle"].map((k) => [k, `그림 · ${ART[k].label}`])), ...Object.fromEntries(Object.entries(ICON_LABELS).map(([k, v]) => [k, `아이콘 · ${v}`])) };
   const iconVisuals = Object.fromEntries(Object.entries(ICON_LABELS).map(([k, v]) => [k, v]));
 
   const missingAmenity = data.amenities.filter((a) => !a.location.trim());
@@ -1101,6 +1602,21 @@ export default function GuidebookStudio() {
     </section>
   );
 
+  ART_IMG = data.artImg || {};
+  const artNames = [...new Set(["hero", "localMap", ...data.rules.map((r) => r.icon), ...data.appliances.map((a) => a.icon), ...(data.waste || []).map((w) => w.icon)].filter(Boolean))];
+  const artLabel = (n) => (n === "hero" ? "표지 그림" : n === "localMap" ? "동네 지도" : (ART[n] && ART[n].label) || ICON_LABELS[n] || n);
+  const uploadArt = async (name, file) => {
+    if (!file) return;
+    try {
+      const url = await fileToArt(file);
+      setArtMsg("");
+      setData((d) => ({ ...d, artImg: { ...(d.artImg || {}), [name]: url } }));
+    } catch (e) { setArtMsg(e.message || "이미지를 읽지 못했어요"); }
+  };
+  const resetArt = (name) => setData((d) => { const next = { ...(d.artImg || {}) }; delete next[name]; return { ...d, artImg: next }; });
+  const printRules = data.rules.filter((r) => r.print !== false);
+  const printApps = data.appliances.filter((a) => a.print !== false);
+
   const bookOutside = [
     /* 4p 뒷표지 */
     <Panel s="outside" i={0} className="pg-back" key="o0">
@@ -1109,6 +1625,7 @@ export default function GuidebookStudio() {
         <h2 className="gs-h2">이 집의 이야기</h2>
       </header>
       <p className="gs-story">{data.story}</p>
+      {data.spots.length > 0 ? (
       <div className="gs-local">
         <div className="gs-map">
           <Art name="localMap" className="gs-map-art" />
@@ -1121,6 +1638,19 @@ export default function GuidebookStudio() {
           {data.spots.map((sp) => <li key={sp.id}><b>{sp.name}</b><span>{sp.desc}</span></li>)}
         </ol>
       </div>
+      ) : (
+      <div className="gs-waste">
+        <h4 className="gs-h4">분리수거 안내 <small>제주는 분리배출 의무예요</small></h4>
+        <ul>
+          {(data.waste || []).map((w) => (
+            <li key={w.id}>
+              <Visual name={w.icon} className="gs-waste-art" />
+              <div><b>{w.title}</b><em>{w.location}</em><span>{w.desc}</span></div>
+            </li>
+          ))}
+        </ul>
+      </div>
+      )}
       <h4 className="gs-h4">이건 여기 있어요</h4>
       <ul className="gs-amen">
         {data.amenities.map((a) => (
@@ -1150,7 +1680,8 @@ export default function GuidebookStudio() {
     </Panel>,
     /* 1p 앞표지 */
     <Panel s="outside" i={1} className="pg-cover" key="o1">
-      <div className="gs-cover-top">
+      <div className={`gs-cover-top ${brand.logoOnGuide ? "has-logo" : ""}`}>
+        {guideLogo("gs-cover-logo")}
         <div className="gs-kicker">Welcome to</div>
         <h1 className="gs-title">{data.name}</h1>
         <div className="gs-sub">{data.nameEn}</div>
@@ -1185,8 +1716,8 @@ export default function GuidebookStudio() {
         <h2 className="gs-h2">함께 지켜 주세요</h2>
         <p className="gs-intro">모두가 편히 쉬어 갈 수 있도록, 몇 가지만 부탁드려요.</p>
       </header>
-      <div className={`gs-rule-grid ${data.rules.length > 6 ? "many" : ""}`}>
-        {data.rules.map((r, n) => (
+      <div className={`gs-rule-grid ${printRules.length > 6 ? "many" : ""}`}>
+        {printRules.map((r, n) => (
           <div className="gs-rule-card" key={r.id}>
             <span className="gs-num">{String(n + 1).padStart(2, "0")}</span>
             <Visual name={r.icon} className="gs-rule-art" />
@@ -1205,7 +1736,7 @@ export default function GuidebookStudio() {
         <p className="gs-intro">헷갈릴 땐 AI 컨시어지에게 물어봐도 좋아요.</p>
       </header>
       <div className="gs-app-grid">
-        {data.appliances.map((a, n) => (
+        {printApps.map((a, n) => (
           <div className="gs-app-card" key={a.id}>
             <span className="gs-num">{String(n + 1).padStart(2, "0")}</span>
             <Visual name={a.icon} className="gs-app-art" />
@@ -1225,6 +1756,7 @@ export default function GuidebookStudio() {
       <div className="gs-kicker">Local &amp; Story</div>
       <h3 className="gs-h3">이 집의 이야기</h3>
       <p className="gs-story">{data.story}</p>
+      {data.spots.length > 0 ? (<>
       <div className="gs-map">
         <Art name="localMap" className="gs-map-art" />
         {data.spots.slice(0, 4).map((s, i) => (
@@ -1235,6 +1767,19 @@ export default function GuidebookStudio() {
       <ol className="gs-spots">
         {data.spots.map((s) => <li key={s.id}><b>{s.name}</b><span>{s.desc}</span></li>)}
       </ol>
+      </>) : (
+      <div className="gs-waste">
+        <h4 className="gs-h4">분리수거 안내 <small>제주는 분리배출 의무예요</small></h4>
+        <ul>
+          {(data.waste || []).map((w) => (
+            <li key={w.id}>
+              <Visual name={w.icon} className="gs-waste-art" />
+              <div><b>{w.title}</b><em>{w.location}</em><span>{w.desc}</span></div>
+            </li>
+          ))}
+        </ul>
+      </div>
+      )}
     </Panel>,
     /* 앞면 3단: 뒷표지 — AI 컨시어지 & 와이파이 */
     <Panel s="outside" i={1} className="po-concierge" key="o1">
@@ -1267,7 +1812,8 @@ export default function GuidebookStudio() {
     </Panel>,
     /* 앞면 1단: 표지 */
     <Panel s="outside" i={2} className="po-cover" key="o2">
-      <div className="gs-cover-top">
+      <div className={`gs-cover-top ${brand.logoOnGuide ? "has-logo" : ""}`}>
+        {guideLogo("gs-cover-logo")}
         <div className="gs-kicker">Welcome to</div>
         <h1 className="gs-title">{data.name}</h1>
         <div className="gs-sub">{data.nameEn}</div>
@@ -1305,8 +1851,8 @@ export default function GuidebookStudio() {
     <Panel s="inside" i={1} className="pi-rules" key="i1">
       <div className="gs-kicker">House Rules</div>
       <h3 className="gs-h3">함께 지켜 주세요</h3>
-      <ul className={`gs-rules ${data.rules.length > 6 ? "many" : ""}`}>
-        {data.rules.map((r, n) => (
+      <ul className={`gs-rules ${printRules.length > 6 ? "many" : ""}`}>
+        {printRules.map((r, n) => (
           <li key={r.id}>
             <span className="gs-num">{String(n + 1).padStart(2, "0")}</span>
             <Visual name={r.icon} className="gs-rule-art" />
@@ -1319,7 +1865,7 @@ export default function GuidebookStudio() {
       <div className="gs-kicker">How-To</div>
       <h3 className="gs-h3">이렇게 쓰면 돼요</h3>
       <div className="gs-howto">
-        {data.appliances.map((a, n) => (
+        {printApps.map((a, n) => (
           <div className="gs-app-card" key={a.id}>
             <div className="gs-app-top">
               <span className="gs-num">{String(n + 1).padStart(2, "0")}</span>
@@ -1349,7 +1895,7 @@ export default function GuidebookStudio() {
   );
 
   return (
-    <div className={`gs-app ${tab === "editorial" && !edEdit ? "ed-guest" : ""}`} style={themeVars}>
+    <div className={`gs-app ${tab === "editorial" && !edEdit ? "ed-guest" : ""} ${tab === "diag" || tab === "brand" ? "gs-solo" : ""} ${printMode === "sticker" ? `print-sticker ${brand.sticker.out === "shop" ? "print-shop" : ""}` : ""}`} style={themeVars}>
       <style>{CSS}</style>
       <style>{`@media print{@page{size:${pageSize};margin:0}}`}</style>
 
@@ -1365,7 +1911,7 @@ export default function GuidebookStudio() {
 
         <Section title="테마">
           <div className="gs-themes">
-            {Object.entries(THEMES).map(([key, t]) => (
+            {Object.entries(allThemes).map(([key, t]) => (
               <button key={key} className={`gs-theme ${data.theme === key ? "on" : ""}`} onClick={() => setData((d) => ({ ...d, theme: key }))}>
                 <span className="sw" style={{ background: t.bg, color: t.ink }}>Aa<i style={{ background: t.accent }} /></span>
                 <b>{t.label}</b>
@@ -1394,6 +1940,23 @@ export default function GuidebookStudio() {
             ))}
           </div>
           <p className="gs-hint">{ART_MODES[artMode].sub}{artMode === "none" ? " — 그림 자리를 번호와 구분선으로 채워요. 모바일 가이드에도 똑같이 적용돼요." : " — 모든 선을 굵기 1.8, 둥근 끝으로 맞췄어요."}</p>
+          <details className="gs-artswap">
+            <summary>그림 바꾸기 <small>{Object.keys(data.artImg || {}).length ? `${Object.keys(data.artImg).length}개 바꿈` : `${artNames.length}개`}</small></summary>
+            <p className="gs-hint">그림을 누르고 내 이미지를 올리면 리플렛·모바일·웹에 똑같이 바뀌어요. 배경이 투명한 PNG가 가장 자연스러워요.</p>
+            <div className="gs-artgrid">
+              {artNames.map((n) => (
+                <div key={n} className={`gs-artcell ${ART_IMG[n] ? "custom" : ""}`}>
+                  <label title="이미지 올리기">
+                    <input type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" onChange={(e) => { uploadArt(n, e.target.files[0]); e.target.value = ""; }} />
+                    <Visual name={n} text={false} className="gs-artthumb" />
+                  </label>
+                  <span>{artLabel(n)}</span>
+                  {ART_IMG[n] ? <button onClick={() => resetArt(n)}>원래대로</button> : <em>바꾸기</em>}
+                </div>
+              ))}
+            </div>
+            {artMsg && <p className="gs-hint gs-warn">{artMsg}</p>}
+          </details>
         </Section>
 
         <Section title="콘텐츠 언어">
@@ -1448,6 +2011,14 @@ export default function GuidebookStudio() {
           })}
         </Section>
 
+        <Section title={`자주 묻는 질문${langBadge}`}>
+          <p className="gs-hint">컨시어지 전용이에요. 리플렛에는 안 나와요. 손님이 비슷하게 물으면 적어 둔 답을 그대로 보여 줘요. 손님이 쓸 만한 단어를 "컨시어지 키워드"에 넣어 두면 더 잘 찾아요.</p>
+          {renderList("faq", {
+            fields: [{ key: "q", ph: "손님 질문 (예: 근처에 편의점 있나요?)" }, { key: "a", rows: 2, ph: "답변 (예: 네, 도보 3분 거리에 있어요.)", warnEmpty: true }],
+            addLabel: "+ 질문 추가", newItem: { q: "", a: "" },
+          })}
+        </Section>
+
         <Section title={`주변 추천${langBadge}`}>
           {renderList("spots", {
             fields: [{ key: "name", ph: "장소 이름" }, { key: "desc", rows: 2, ph: "한두 줄 소개" }],
@@ -1459,6 +2030,13 @@ export default function GuidebookStudio() {
           {renderList("rules", {
             fields: [{ key: "title", ph: "수칙" }, { key: "desc", rows: 2, ph: "설명" }],
             visuals: ruleVisuals, addLabel: "+ 수칙 추가", newItem: { icon: "sparkle", title: "새 수칙", desc: "" },
+          })}
+        </Section>
+
+        <Section title={`분리수거 안내${langBadge}`}>
+          {renderList("waste", {
+            fields: [{ key: "title", ph: "구분 (예: 일반 쓰레기)" }, { key: "location", ph: "위치 (예: 식탁 아래)" }, { key: "desc", rows: 2, ph: "버리는 방법" }],
+            visuals: wasteVisuals, addLabel: "+ 항목 추가", newItem: { icon: "binGeneral", title: "새 항목", location: "", desc: "" },
           })}
         </Section>
 
@@ -1491,9 +2069,11 @@ export default function GuidebookStudio() {
       <main className="gs-preview">
         <div className="gs-topbar gs-no-print">
           <div className="gs-tabs">
+            <button className={tab === "diag" ? "on" : ""} onClick={() => setTab("diag")}>숙소 진단</button>
+            <button className={tab === "brand" ? "on" : ""} onClick={() => setTab("brand")}>브랜드 키트 · 스티커</button>
             <button className={tab === "leaflet" ? "on" : ""} onClick={() => setTab("leaflet")}>인쇄용 리플렛</button>
-            <button className={tab === "mobile" ? "on" : ""} onClick={() => setTab("mobile")}>모바일 게스트 뷰 &amp; AI 컨시어지 테스트</button>
-            <button className={tab === "editorial" ? "on" : ""} onClick={() => setTab("editorial")}>아이패드·모바일 반응형</button>
+            <button className={tab === "mobile" ? "on" : ""} onClick={() => setTab("mobile")}>모바일 · AI 컨시어지</button>
+            <button className={tab === "editorial" ? "on" : ""} onClick={() => setTab("editorial")}>반응형 웹</button>
           </div>
           <div className="gs-top-actions">
             <button className="gs-save-btn" onClick={() => openSave("save")}><Icon name="sparkle" size={15} stroke={2.2} />저장하기</button>
@@ -1551,9 +2131,12 @@ export default function GuidebookStudio() {
           <div className="gs-mobile-area gs-no-print">
             <div className={`gs-phone art-${artMode}`}>
               <div className="gs-phone-top">
-                <div>
-                  <div className="gs-m-kicker">{data.nameEn}</div>
-                  <div className="gs-m-title">{data.name}</div>
+                <div className="gs-m-brand">
+                  {guideLogo("gs-m-logo")}
+                  <div>
+                    <div className="gs-m-kicker">{data.nameEn}</div>
+                    <div className="gs-m-title">{data.name}</div>
+                  </div>
                 </div>
                 <select className="gs-lang" value={lang} onChange={(e) => setLang(e.target.value)} aria-label="언어">
                   {Object.entries(LANGS).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
@@ -1599,7 +2182,15 @@ export default function GuidebookStudio() {
                       </div>
                     ))}
 
-                    <h4>{L.local}</h4>
+                    <h4>{(ED[lang] || ED.ko).waste}</h4>
+                    {(data.waste || []).map((w) => (
+                      <div className="gs-m-rule" key={w.id}>
+                        <Visual name={w.icon} text={false} className="gs-m-rule-art" />
+                        <div><b>{tx(w, "title", lang)} · <em>{tx(w, "location", lang)}</em></b><p>{tx(w, "desc", lang)}</p></div>
+                      </div>
+                    ))}
+
+                    <h4>{data.spots.length > 0 ? L.local : "Story"}</h4>
                     <p className="gs-m-welcome">{txTop(data, "story", lang)}</p>
                     {data.spots.map((s, i) => (
                       <div className="gs-m-card" key={s.id}>
@@ -1682,9 +2273,12 @@ export default function GuidebookStudio() {
                 <div className={`ed-frame dev-${device}`} style={{ width: `min(${DEVICES[device].w}px, 100%)` }}>
                   <div className="ed">
                     <header className="ed-head">
-                      <div className="ed-brand">
-                        <span className="ed-brand-en">{data.nameEn}</span>
-                        <b>{data.name}</b>
+                      <div className="ed-brandrow">
+                        {guideLogo("ed-logo")}
+                        <div className="ed-brand">
+                          <span className="ed-brand-en">{data.nameEn}</span>
+                          <b>{data.name}</b>
+                        </div>
                       </div>
                       <div className="ed-head-tools">
                         <div className="ed-langs" role="group" aria-label="Language">
@@ -1753,6 +2347,16 @@ export default function GuidebookStudio() {
                               </li>
                             ))}
                           </ol>
+                          <div className="ed-sec-head ed-sub"><h2>Waste &amp; Recycling</h2><span>{(ED[lang] || ED.ko).wasteSub}</span></div>
+                          <ol className="ed-grid ed-rules">
+                            {(data.waste || []).map((w, i) => (
+                              <li key={w.id}>
+                                <i className="ed-num">{two(i)}</i>
+                                <b>{tx(w, "title", lang)} <span className="ed-tag">{tx(w, "location", lang)}</span></b>
+                                <p>{tx(w, "desc", lang)}</p>
+                              </li>
+                            ))}
+                          </ol>
                           {data.hostContact && (
                             <div className="ed-host">
                               <Icon name="phone" size={20} stroke={1.5} />
@@ -1804,6 +2408,231 @@ export default function GuidebookStudio() {
               <button className={`ed-lock ${edEdit ? "on" : ""}`} onClick={() => setEdEdit((v) => !v)} title={edEdit ? "편집 닫기" : "호스트 편집 열기"}>
                 <Icon name={edEdit ? "sparkle" : "lock"} size={18} stroke={1.8} /><span>{edEdit ? "편집 닫기" : "편집"}</span>
               </button>
+            </div>
+          );
+        })()}
+
+        {/* --- 숙소 진단 --- */}
+        {tab === "diag" && (() => {
+          const answered = DIAG.filter((sec) => diagScores[sec.id] != null);
+          const overall = answered.length ? Math.round((answered.reduce((x, sec) => x + diagScores[sec.id], 0) / answered.length) * 10) / 10 : null;
+          const ranked = [...answered].sort((a, b2) => diagScores[a.id] - diagScores[b2.id]).filter((sec) => diagScores[sec.id] < 4);
+          const defFirst = diagScores.def != null && diagScores.def < 3.5;
+          const todo = (defFirst ? [DIAG[0], ...ranked.filter((x) => x.id !== "def")] : ranked).slice(0, 3);
+          const tipsOf = (sec) => sec.q.map((q, i) => [q, ((diag[sec.id] || [])[i])]).filter(([, v]) => v === 0 || v === 1).sort((a, b2) => a[1] - b2[1]).slice(0, 2).map(([q]) => q[1]);
+          const goTool = (sec) => sec.tool && setTab(sec.tool.tab);
+          return (
+            <div className="dg-area gs-no-print">
+              <div className="dg-main">
+                <div className="dg-intro">
+                  <span className="gs-eyebrow">Stay Diagnosis</span>
+                  <h1>숙소 진단</h1>
+                  <p>7개 항목에 답하면 점수와 이번 주에 할 일을 알려 드려요. 브랜드 정의가 모든 항목의 기준이라 가장 먼저 봐요. 답은 이 브라우저에 자동 저장돼요.</p>
+                </div>
+                {DIAG.map((sec, si) => {
+                  const sc = diagScores[sec.id];
+                  const a = diag[sec.id] || [];
+                  const open = diagOpen === sec.id;
+                  const nAns = sec.q.filter((_, i) => a[i] != null).length;
+                  return (
+                    <section key={sec.id} className={`dg-sec ${open ? "open" : ""}`}>
+                      <button className="dg-sec-head" onClick={() => setDiagOpen(open ? null : sec.id)}>
+                        <i className="dg-no">{String(si + 1).padStart(2, "0")}</i>
+                        <div className="grow"><b>{sec.title}</b><small>{sec.sub}</small></div>
+                        <span className="dg-prog">{nAns}/{sec.q.length}</span>
+                        <span className={`dg-score ${sc == null ? "none" : sc < 2.5 ? "low" : sc < 4 ? "mid" : "good"}`}>{sc == null ? "미응답" : `${sc} / 5`}</span>
+                        <span className="dg-chev">{open ? "−" : "+"}</span>
+                      </button>
+                      {open && (
+                        <div className="dg-sec-body">
+                          {sec.q.map((q, i) => (
+                            <div className="dg-q" key={i}>
+                              <p>{q[0]}</p>
+                              <div className="dg-opts">
+                                {DIAG_OPTS.map(([lab, v]) => (
+                                  <button key={v} className={a[i] === v ? `on v${v}` : ""} onClick={() => setAnswer(sec.id, i, v)}>{lab}</button>
+                                ))}
+                              </div>
+                            </div>
+                          ))}
+                          {sec.id === "def" && (
+                            <div className="dg-def">
+                              <h4>우리 숙소 브랜드 정의 <small>브랜드 키트와 함께 쓰여요</small></h4>
+                              <label>한 문장<textarea rows="2" value={brand.oneLine} onChange={(e) => setBrand({ oneLine: e.target.value })} placeholder="예: 엄마와 딸이 차려 주는 조식으로 하루를 여는 애월의 독채" /></label>
+                              <label>주요 손님<input value={brand.target} onChange={(e) => setBrand({ target: e.target.value })} placeholder="예: 30~50대 가족, 외국인 70%" /></label>
+                              <label>다른 숙소와 다른 점 (줄마다 하나)<textarea rows="3" value={brand.diff} onChange={(e) => setBrand({ diff: e.target.value })} /></label>
+                              <div className="dg-def-row">
+                                <label>느낌 단어 3개<input value={brand.words} onChange={(e) => setBrand({ words: e.target.value })} placeholder="따뜻함, 정성, 느긋함" /></label>
+                                <label>이름의 뜻<input value={brand.meaning} onChange={(e) => setBrand({ meaning: e.target.value })} /></label>
+                              </div>
+                            </div>
+                          )}
+                          {sec.tool ? <button className="dg-tool" onClick={() => goTool(sec)}>{sec.tool.label} →</button> : <span className="dg-soon">이 항목을 고치는 도구는 준비 중이에요</span>}
+                        </div>
+                      )}
+                    </section>
+                  );
+                })}
+              </div>
+              <aside className="dg-side">
+                <div className="dg-card">
+                  <div className="dg-total"><span>종합 점수</span><b>{overall == null ? "–" : overall}<small> / 5</small></b><em>{answered.length}/7 항목 응답</em></div>
+                  <Radar scores={diagScores} colors={brand.colors} />
+                </div>
+                <div className="dg-card">
+                  <h3>이번 주에 할 일</h3>
+                  {todo.length === 0 && <p className="dg-empty">{answered.length ? "모든 항목이 4점 이상이에요. 지금 흐름을 유지하세요!" : "왼쪽 항목에 답하면 우선순위가 나와요."}</p>}
+                  {defFirst && <p className="dg-note">브랜드 정의 점수가 낮아요. 정의가 정해져야 로고, 소개글, 상품, 광고 방향이 흔들리지 않으니 이것부터 시작하세요.</p>}
+                  <ol className="dg-todo">
+                    {todo.map((sec) => (
+                      <li key={sec.id}>
+                        <div className="dg-todo-head"><b>{sec.title}</b><span>{diagScores[sec.id]} / 5</span></div>
+                        <ul>{tipsOf(sec).map((t, i) => <li key={i}>{t}</li>)}</ul>
+                        {sec.tool ? <button className="dg-tool small" onClick={() => goTool(sec)}>{sec.tool.label} →</button> : <span className="dg-soon">도구 준비 중</span>}
+                      </li>
+                    ))}
+                  </ol>
+                </div>
+              </aside>
+            </div>
+          );
+        })()}
+
+        {/* --- 브랜드 키트 · 로고 스티커 --- */}
+        {tab === "brand" && (() => {
+          const st = brand.sticker;
+          const gap = 6, mx = 12, my = 14;
+          const cols = Math.max(1, Math.floor((210 - 2 * mx + gap) / (st.size + gap)));
+          const rows = Math.max(1, Math.floor((297 - 2 * my + gap) / (st.size + gap)));
+          const types = st.types.length ? st.types : ["logo"];
+          const cells = Array.from({ length: cols * rows }, (_, i) => types[i % types.length]);
+          const toggleType = (t) => setSticker({ types: st.types.includes(t) ? st.types.filter((x) => x !== t) : [...st.types, t] });
+          const C = brand.colors;
+          const shop = st.out === "shop";
+          const sheetStyle = { padding: `${my}mm ${mx}mm`, gridTemplateColumns: `repeat(${cols}, ${st.size}mm)`, gap: `${gap}mm` };
+          return (
+            <div className="bk-area">
+              <div className="bk-panel gs-no-print">
+                <span className="gs-eyebrow">Brand Kit</span>
+                <h1>브랜드 키트</h1>
+                <p className="bk-lead">이름 · 색 · 로고를 한 번 정하면 가이드북과 스티커에 똑같이 쓰여요.</p>
+
+                <h4>이름</h4>
+                <div className="bk-grid2">
+                  <label>대표 이름 (영어)<input value={brand.nameEn} onChange={(e) => setBrand({ nameEn: e.target.value })} /></label>
+                  <label>한글 이름<input value={brand.nameKo} onChange={(e) => setBrand({ nameKo: e.target.value })} /></label>
+                  <label>지역 표기<input value={brand.place} onChange={(e) => setBrand({ place: e.target.value })} /></label>
+                  <label>느낌 단어<input value={brand.words} onChange={(e) => setBrand({ words: e.target.value })} /></label>
+                  <label>슬로건 (한글)<input value={brand.sloganKo} onChange={(e) => setBrand({ sloganKo: e.target.value })} /></label>
+                  <label>슬로건 (영어)<input value={brand.sloganEn} onChange={(e) => setBrand({ sloganEn: e.target.value })} /></label>
+                </div>
+
+                <h4>대표 색</h4>
+                <div className="bk-colors">
+                  {[["main", "메인"], ["base", "바탕"], ["sub", "보조"], ["point", "포인트"]].map(([k, lab]) => (
+                    <label key={k} className="bk-color">
+                      <input type="color" value={C[k]} onChange={(e) => setBrandColor(k, e.target.value)} />
+                      <b>{lab}</b><code>{C[k].toUpperCase()}</code>
+                    </label>
+                  ))}
+                </div>
+                <button className="gs-btn" onClick={() => setData((d) => ({ ...d, theme: "brand" }))} disabled={data.theme === "brand"}>{data.theme === "brand" ? "✓ 가이드북에 브랜드 색 적용됨" : "가이드북에 이 색 적용하기"}</button>
+
+                <h4>로고</h4>
+                <div className="bk-logos">
+                  {[["plate", "아침 접시"], ["house", "복층 집 · LP"], ["word", "글자 로고"]].map(([k, lab]) => (
+                    <button key={k} className={brand.logo === k ? "on" : ""} onClick={() => setBrand({ logo: k })}>
+                      <BrandLogo b={brand} kind={k} style={{ width: "100%" }} /><span>{lab}</span>
+                    </button>
+                  ))}
+                  {brand.logoImg
+                    ? <button className={`bk-logo-mine ${brand.logo === "custom" ? "on" : ""}`} onClick={() => setBrand({ logo: "custom" })}>
+                        <BrandLogo b={brand} kind="custom" style={{ width: "100%", aspectRatio: "1", objectFit: "contain" }} /><span>내 로고</span>
+                      </button>
+                    : <label className="bk-logo-up">
+                        <input type="file" accept="image/png,image/svg+xml,image/jpeg,image/webp" onChange={(e) => { uploadLogo(e.target.files[0]); e.target.value = ""; }} />
+                        <b>＋</b><span>내 로고 올리기</span><small>PNG · SVG</small>
+                      </label>}
+                </div>
+                {brand.logoImg && (
+                  <div className="bk-logo-tools">
+                    <label className="gs-btn small">다른 파일로 바꾸기<input type="file" accept="image/png,image/svg+xml,image/jpeg,image/webp" onChange={(e) => { uploadLogo(e.target.files[0]); e.target.value = ""; }} /></label>
+                    <button className="gs-btn small" onClick={() => setBrand({ logoImg: "", logo: brand.logo === "custom" ? "plate" : brand.logo })}>내 로고 지우기</button>
+                  </div>
+                )}
+                <p className="gs-hint">디자이너에게 받은 로고가 있으면 올려 주세요. 배경이 투명한 PNG나 SVG가 가장 깔끔해요. SVG는 인쇄해도 선명하게 나와요.</p>
+                {logoMsg && <p className="gs-hint gs-warn">{logoMsg}</p>}
+                <label className="bk-check"><input type="checkbox" checked={!!brand.logoOnGuide} onChange={(e) => setBrand({ logoOnGuide: e.target.checked })} />가이드북 표지 · 모바일 · 웹 상단에도 로고 넣기</label>
+
+                <h4>스티커</h4>
+                <div className="bk-types">
+                  {Object.entries(STICKER_TYPES).map(([k, lab]) => (
+                    <label key={k} className={st.types.includes(k) ? "on" : ""}><input type="checkbox" checked={st.types.includes(k)} onChange={() => toggleType(k)} />{lab}</label>
+                  ))}
+                </div>
+                <div className="bk-grid2">
+                  <label>크기<select value={st.size} onChange={(e) => setSticker({ size: Number(e.target.value) })}>{[40, 50, 60, 70].map((v) => <option key={v} value={v}>{v}mm</option>)}</select></label>
+                  <label>모양<select value={st.shape} onChange={(e) => setSticker({ shape: e.target.value })}><option value="circle">원형</option><option value="square">둥근 사각</option></select></label>
+                </div>
+                <h4>스티커 스타일</h4>
+                <div className="bk-looks">
+                  {Object.entries(STICKER_LOOKS).map(([k, L]) => (
+                    <button key={k} className={(st.look || "classic") === k ? "on" : ""} onClick={() => setSticker({ look: k })}>
+                      <span className="bk-look-mini"><span><Sticker b={brand} type="thanks" size={50} shape={st.shape} cut={false} look={k} /></span></span>
+                      <b>{L.label}</b><small>{L.sub}</small>
+                    </button>
+                  ))}
+                </div>
+                <label className="bk-wide">인스타그램 (넣으면 인스타 스티커에 QR이 생겨요)<input value={data.instagram || ""} onChange={(e) => setData((d) => ({ ...d, instagram: e.target.value }))} placeholder="@계정 또는 instagram.com 링크" /></label>
+                {igUrl(data.instagram) && <p className="gs-hint bk-iglink">연결 주소: <a href={igUrl(data.instagram)} target="_blank" rel="noreferrer">{igUrl(data.instagram)}</a> · 가이드북·컨시어지에도 같이 바뀌어요</p>}
+                <label className="bk-wide">리뷰 링크 (넣으면 리뷰 스티커에 QR이 생겨요)<input value={brand.reviewUrl} onChange={(e) => setBrand({ reviewUrl: e.target.value })} placeholder="https://" /></label>
+                <h4>출력 방식</h4>
+                <div className="bk-out">
+                  <button className={shop ? "" : "on"} onClick={() => setSticker({ out: "home" })}><b>집에서 출력</b><span>A4 라벨지 · 1장</span></button>
+                  <button className={shop ? "on" : ""} onClick={() => setSticker({ out: "shop" })}><b>인쇄소 주문용</b><span>도련 {SHOP_BLEED}mm · 칼선 별도 · 2장</span></button>
+                </div>
+                {!shop && <label className="bk-check"><input type="checkbox" checked={st.cut} onChange={(e) => setSticker({ cut: e.target.checked })} />칼선(점선) 표시</label>}
+                <button className="gs-print-btn bk-print" onClick={printStickers}><Icon name="sparkle" size={18} stroke={2.4} />{shop ? "인쇄소용 PDF 저장" : "스티커 시트 PDF 저장"}<small>A4 세로 · {cells.length}개{shop ? " · 2페이지" : ""}</small></button>
+                {shop
+                  ? <p className="gs-hint">1페이지는 인쇄면(칼선 밖으로 바탕색 {SHOP_BLEED}mm 도련), 2페이지는 칼선(분홍 실선)만 있어요. 인쇄 창에서 <b>배율 100% · 여백 없음</b>으로 저장해 그대로 인쇄소에 보내세요. 도련이 3mm인 곳도 있고, 색은 인쇄소에서 CMYK로 바뀌어 화면과 조금 다를 수 있어요.</p>
+                  : <p className="gs-hint">A4 원형 라벨지에 크기를 맞춰 출력하면 돼요. 인쇄 창에서 배율은 100%로 두세요.</p>}
+              </div>
+
+              <div className="bk-preview">
+                <div className="bk-board gs-no-print">
+                  <div className="bk-hero" style={{ background: C.base, color: C.main }}>
+                    <BrandLogo b={brand} kind={brand.logo} style={{ width: 200, height: 200 }} />
+                    <div>
+                      <span className="bk-k">{brand.nameKo} · {brand.place}</span>
+                      <h2>{brand.nameEn}</h2>
+                      <p className="bk-slogan">{brand.sloganKo}<br /><em>{brand.sloganEn}</em></p>
+                      <p className="bk-one">{brand.oneLine}</p>
+                      <div className="bk-words">{(brand.words || "").split(/[,·]/).map((w) => w.trim()).filter(Boolean).map((w) => <span key={w} style={{ borderColor: C.main }}>{w}</span>)}</div>
+                    </div>
+                  </div>
+                  <div className="bk-swatches">
+                    {[["main", "메인"], ["base", "바탕"], ["sub", "보조"], ["point", "포인트"]].map(([k, lab]) => (
+                      <div key={k} style={{ background: C[k], color: k === "main" ? "#fff" : C.main }}><b>{lab}</b><code>{C[k].toUpperCase()}</code></div>
+                    ))}
+                  </div>
+                  <h3 className="bk-sheet-title">스티커 시트 미리보기 <small>A4 · {st.size}mm × {cells.length}개{shop ? " · 왼쪽 인쇄면, 오른쪽 칼선" : ""}</small></h3>
+                </div>
+                <div className={`bk-sheets ${shop ? "two" : ""}`}>
+                  <div className="bk-sheetwrap">
+                    <div className="bk-sheet" style={sheetStyle}>
+                      {cells.map((t, i) => <Sticker key={i} b={brand} type={t} size={st.size} shape={st.shape} cut={st.cut} ig={data.instagram} shop={shop} look={st.look} />)}
+                    </div>
+                  </div>
+                  {shop && (
+                    <div className="bk-sheetwrap bk-cutwrap">
+                      <div className="bk-sheet bk-cutsheet" style={sheetStyle}>
+                        {cells.map((t, i) => <i key={i} className="bk-cutline" style={{ width: `${st.size}mm`, height: `${st.size}mm`, borderRadius: st.shape === "circle" ? "50%" : "5mm" }} />)}
+                        <p className="bk-cutnote">칼선 · {brand.nameEn} · {st.shape === "circle" ? "원형" : "둥근 사각(R5)"} {st.size}mm × {cells.length}개 · 도련 {SHOP_BLEED}mm · 1페이지와 같은 위치</p>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
             </div>
           );
         })()}
@@ -1912,6 +2741,22 @@ const CSS = `
 .gs-hint{font-size:12px;color:var(--ui-soft);line-height:1.5;margin:2px 0 8px;background:#f2efe6;padding:8px 10px;border-radius:8px}
 .gs-hint.warn{background:#fff4e0;color:#7a4a00}
 .gs-themes{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+img.gs-artimg{object-fit:contain;display:block}
+.gs-artswap{margin-top:10px;border:1px solid var(--ui-line);border-radius:12px;padding:8px 10px;background:#fff}
+.gs-artswap summary{cursor:pointer;font-weight:700;font-size:13.5px}
+.gs-artswap summary small{font-weight:500;color:var(--ui-soft);margin-left:4px}
+.gs-artgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:8px;margin-top:6px}
+.gs-artcell{display:flex;flex-direction:column;align-items:center;gap:3px;text-align:center;font-size:11.5px}
+.gs-artcell label{position:relative;display:flex;align-items:center;justify-content:center;width:100%;height:62px;border:1px dashed var(--ui-line);border-radius:10px;background:#faf9f6;color:#1d1d1b;cursor:pointer;overflow:hidden}
+.gs-artcell label:hover{border-color:#1d1d1b}
+.gs-artcell.custom label{border-style:solid;border-color:#1d1d1b}
+.gs-artcell input{position:absolute;opacity:0;width:1px;height:1px}
+.gs-artcell .gs-artthumb{width:84%;height:52px}
+.gs-artcell .gs-visual-icon{height:52px;display:flex;align-items:center}
+.gs-artcell span{line-height:1.25;word-break:keep-all}
+.gs-artcell em{font-style:normal;color:var(--ui-soft);font-size:11px}
+.gs-artcell button{border:0;background:none;color:#c8553d;font-size:11px;font-weight:700;cursor:pointer;padding:0}
+.gs-warn{color:#c8553d!important}
 .gs-theme{display:flex;flex-direction:column;align-items:flex-start;gap:4px;padding:8px;border:1px solid var(--ui-line);border-radius:10px;background:#fff;text-align:left}
 .gs-theme.on{border-color:#1d1d1b;box-shadow:0 0 0 1px #1d1d1b}
 .gs-theme .sw{position:relative;display:flex;align-items:center;justify-content:center;width:100%;height:44px;border-radius:6px;font-family:"Gowun Batang",serif;font-weight:700;font-size:18px}
@@ -2377,6 +3222,190 @@ const CSS = `
 /* 실제 아이패드·폰에서 열었을 때 */
 @media (max-width:1024px){.ed-frame{height:auto;min-height:0;max-height:none;border-width:1px!important;border-radius:12px!important}.ed-lock{right:14px;bottom:14px}}
 @media (max-width:600px){.gs-preview{padding:12px 10px 30px}.ed-devbar .gs-seg{min-width:0;width:100%}.ed-frame{border-radius:0!important;border-left:0!important;border-right:0!important}}
+/* 인쇄 선택 · 분리수거 */
+.gs-printchk{display:flex;align-items:center;gap:3px;font-size:11.5px;color:var(--ui-soft);white-space:nowrap;cursor:pointer}
+.gs-printchk input{margin:0}
+.gs-waste ul{list-style:none;margin:0;padding:0;display:grid}
+.gs-waste li{display:flex;gap:3mm;align-items:flex-start;border-top:1px dashed var(--line)}
+.gs-waste li:first-child{border-top:0}
+.gs-waste-art{flex:0 0 auto;color:var(--ink)}
+.gs-waste b{display:block}
+.gs-waste em{display:block;font-style:normal;font-weight:700;opacity:.75}
+.gs-waste span{display:block;opacity:.85;word-break:keep-all}
+.gs-waste h4 small{font-family:Pretendard,sans-serif;font-size:.55em;color:var(--ink);opacity:.7;margin-left:1.5mm;font-weight:600}
+.fmt-tri .gs-waste{margin-top:1mm}
+.fmt-tri .gs-waste li{padding:2.6mm 0}
+.fmt-tri .gs-waste-art{width:16mm;height:13.3mm}
+.fmt-tri .gs-waste b{font-size:9.5pt}
+.fmt-tri .gs-waste em,.fmt-tri .gs-waste span{font-size:8pt;line-height:1.5}
+.fmt-book .gs-waste{background:var(--paper);border-radius:4mm;padding:4mm 5mm;margin-bottom:7mm}
+.fmt-book .gs-waste ul{grid-template-columns:repeat(3,1fr);gap:4mm}
+.fmt-book .gs-waste li{flex-direction:column;border-top:0;padding:0}
+.fmt-book .gs-waste-art{width:24mm;height:20mm}
+.fmt-book .gs-waste b{font-size:10.5pt}
+.fmt-book .gs-waste em,.fmt-book .gs-waste span{font-size:8.6pt;line-height:1.55}
+.art-none .gs-waste-art{display:none!important}
+.ed-sub{margin-top:36px}
+.ed-tag{display:inline-block;background:var(--e-tag);font-size:11.5px;font-weight:700;padding:1px 7px;margin-left:4px;vertical-align:middle}
+/* ===== 진단 · 브랜드 키트 ===== */
+.gs-app.gs-solo{grid-template-columns:1fr}
+.gs-app.gs-solo .gs-form{display:none}
+.dg-area{display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:24px;max-width:1240px;margin:0 auto;padding:8px 4px 60px}
+.dg-intro h1,.bk-panel h1{font-family:"Gowun Batang",serif;font-size:30px;margin:4px 0 8px;font-weight:700}
+.dg-intro p{color:var(--ui-soft);font-size:14px;line-height:1.6;margin:0 0 18px;max-width:640px}
+.dg-sec{background:#fff;border:1px solid var(--ui-line);border-radius:14px;margin-bottom:10px;overflow:hidden}
+.dg-sec.open{border-color:#c9c3b4}
+.dg-sec-head{display:flex;align-items:center;gap:14px;width:100%;border:0;background:transparent;padding:16px 18px;text-align:left}
+.dg-sec-head .grow{flex:1;min-width:0}
+.dg-sec-head b{display:block;font-size:16px}
+.dg-sec-head small{color:var(--ui-soft);font-size:12.5px}
+.dg-no{font-style:normal;font-family:"Cormorant Garamond",serif;font-size:22px;font-weight:700;color:#a39d8f;width:30px}
+.dg-prog{font-size:12px;color:var(--ui-soft)}
+.dg-score{font-size:12.5px;font-weight:700;padding:4px 10px;border-radius:999px;white-space:nowrap}
+.dg-score.none{background:#f0ede6;color:#9b968a}
+.dg-score.low{background:#fbe1dc;color:#b23b2a}
+.dg-score.mid{background:#fbefcf;color:#8a6410}
+.dg-score.good{background:#e1efdc;color:#3f6b33}
+.dg-chev{font-size:20px;color:var(--ui-soft);width:16px;text-align:center}
+.dg-sec-body{padding:0 18px 18px 62px}
+.dg-q{display:flex;align-items:center;gap:14px;padding:10px 0;border-top:1px dashed var(--ui-line)}
+.dg-q p{flex:1;margin:0;font-size:14px;line-height:1.5}
+.dg-opts{display:flex;gap:4px;flex:0 0 auto}
+.dg-opts button{border:1px solid var(--ui-line);background:#faf9f6;border-radius:999px;padding:5px 12px;font-size:12.5px;color:var(--ui-soft)}
+.dg-opts button.on{color:#fff;border-color:transparent}
+.dg-opts button.on.v2{background:#4d7a40}.dg-opts button.on.v1{background:#c08a1a}.dg-opts button.on.v0{background:#c4513f}
+.dg-def{background:#f7f4ec;border-radius:12px;padding:14px;margin-top:10px;display:grid;gap:10px}
+.dg-def h4{margin:0;font-size:14px}.dg-def h4 small{font-weight:500;color:var(--ui-soft);margin-left:6px;font-size:12px}
+.dg-def label,.bk-panel label{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--ui-soft)}
+.dg-def input,.dg-def textarea,.bk-panel input,.bk-panel select{padding:8px 10px;border:1px solid var(--ui-line);border-radius:8px;background:#fff;font-size:13.5px;line-height:1.45;width:100%}
+.dg-def-row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.dg-tool{margin-top:12px;border:0;background:#1d1d1b;color:#fff;border-radius:999px;padding:9px 16px;font-size:13px;font-weight:600}
+.dg-tool.small{margin-top:8px;padding:6px 12px;font-size:12px}
+.dg-soon{display:inline-block;margin-top:12px;font-size:12px;color:#9b968a;background:#f0ede6;border-radius:999px;padding:5px 11px}
+.dg-side{position:sticky;top:0;align-self:start;display:grid;gap:12px}
+.dg-card{background:#fff;border:1px solid var(--ui-line);border-radius:14px;padding:16px}
+.dg-card h3{margin:0 0 10px;font-size:16px}
+.dg-total{display:flex;align-items:baseline;gap:10px}
+.dg-total span{font-size:13px;color:var(--ui-soft)}
+.dg-total b{font-family:"Cormorant Garamond",serif;font-size:40px;line-height:1}
+.dg-total b small{font-size:18px;color:var(--ui-soft)}
+.dg-total em{margin-left:auto;font-style:normal;font-size:12px;color:var(--ui-soft)}
+.dg-radar{width:100%;height:auto;display:block}
+.dg-note{font-size:12.5px;line-height:1.55;background:#fbefcf;border-radius:10px;padding:9px 11px;margin:0 0 10px}
+.dg-empty{font-size:13px;color:var(--ui-soft);margin:0}
+.dg-todo{margin:0;padding:0;list-style:none;display:grid;gap:12px}
+.dg-todo>li{border-top:1px solid var(--ui-line);padding-top:10px}
+.dg-todo-head{display:flex;justify-content:space-between;font-size:14px}
+.dg-todo-head span{font-size:12px;color:#b23b2a;font-weight:700}
+.dg-todo ul{margin:6px 0 0;padding-left:18px;font-size:12.5px;line-height:1.55;color:#3d3c38}
+.bk-area{display:grid;grid-template-columns:380px minmax(0,1fr);gap:24px;max-width:1320px;margin:0 auto;padding:8px 4px 60px}
+.bk-panel{background:#fff;border:1px solid var(--ui-line);border-radius:14px;padding:18px;align-self:start;display:grid;gap:10px}
+.bk-panel h4{margin:10px 0 0;font-size:14px;border-top:1px solid var(--ui-line);padding-top:12px}
+.bk-lead{margin:0;color:var(--ui-soft);font-size:13px;line-height:1.55}
+.bk-grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.bk-colors{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.bk-color{flex-direction:row!important;align-items:center;gap:8px!important;border:1px solid var(--ui-line);border-radius:10px;padding:6px 8px}
+.bk-color input{width:34px!important;height:28px;padding:0!important;border:0!important;background:none!important}
+.bk-color b{color:var(--ui);font-size:12.5px}.bk-color code{margin-left:auto;font-size:11px}
+.bk-logos{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.bk-logo-img{display:block;object-fit:contain}
+.bk-logo-up{position:relative;border:1px dashed var(--ui-line)!important;background:#faf9f6;border-radius:12px;padding:8px;display:flex!important;flex-direction:column;align-items:center!important;justify-content:center;gap:2px!important;cursor:pointer;color:var(--ui)!important;text-align:center}
+.bk-logo-up:hover{border-color:#1d1d1b!important}
+.bk-logo-up b{font-size:22px;line-height:1}.bk-logo-up span{font-size:12px}.bk-logo-up small{font-size:10.5px;color:var(--ui-soft)}
+.bk-logo-up input,.bk-logo-tools input{position:absolute;opacity:0;width:1px;height:1px}
+.bk-logo-tools{display:flex;gap:6px;margin-top:6px}
+.bk-logo-tools label{position:relative;cursor:pointer}
+.gs-cover-logo{display:block;margin:0 auto 2.5mm}
+.gs-cover-logo svg,.gs-cover-logo img,.gs-m-logo svg,.gs-m-logo img,.ed-logo svg,.ed-logo img{display:block;width:100%;height:100%;object-fit:contain}
+.fmt-tri .gs-cover-logo{width:15mm;height:15mm}
+.fmt-book .gs-cover-logo{width:24mm;height:24mm;margin-bottom:4mm}
+.fmt-tri .gs-cover-top.has-logo + .gs-hero{margin-top:8mm}
+.gs-m-brand{display:flex;align-items:center;gap:10px}
+.gs-m-logo{flex:0 0 44px;width:44px;height:44px}
+.ed-brandrow{display:flex;align-items:center;gap:10px}
+.ed-logo{flex:0 0 42px;width:42px;height:42px}
+.bk-logos button{border:1px solid var(--ui-line);background:#faf9f6;border-radius:12px;padding:8px;display:flex;flex-direction:column;align-items:center;gap:4px;font-size:12px}
+.bk-logos button.on{border-color:#1d1d1b;box-shadow:0 0 0 1px #1d1d1b}
+.bk-types{display:flex;flex-wrap:wrap;gap:6px}
+.bk-types label{flex-direction:row!important;align-items:center;gap:4px!important;border:1px solid var(--ui-line);border-radius:999px;padding:5px 10px;color:var(--ui)!important;cursor:pointer}
+.bk-types label.on{background:#1d1d1b;color:#fff!important;border-color:#1d1d1b}
+.bk-types input{display:none}
+.bk-check{flex-direction:row!important;align-items:center;gap:6px!important;color:var(--ui)!important}
+.bk-check input{width:auto!important}
+.bk-print{width:100%;justify-content:center}
+.bk-preview{min-width:0}
+.bk-hero{display:flex;gap:28px;align-items:center;border-radius:18px;padding:28px 32px}
+.bk-hero h2{font-family:"Cormorant Garamond",serif;font-size:48px;margin:2px 0 6px;line-height:1}
+.bk-k{font-size:12px;letter-spacing:.12em;font-weight:700;opacity:.75}
+.bk-slogan{font-family:"Gowun Batang",serif;font-size:19px;margin:0 0 10px;line-height:1.5}
+.bk-slogan em{font-family:"Cormorant Garamond",serif;font-size:18px}
+.bk-one{font-size:13.5px;line-height:1.6;margin:0 0 12px;opacity:.85;max-width:520px}
+.bk-words{display:flex;gap:6px;flex-wrap:wrap}
+.bk-words span{border:1px solid;border-radius:999px;padding:3px 11px;font-size:12.5px;font-weight:600}
+.bk-swatches{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:12px 0 20px}
+.bk-swatches div{border-radius:12px;padding:14px 12px 10px;min-height:76px;display:flex;flex-direction:column;justify-content:flex-end;border:1px solid rgba(0,0,0,.06)}
+.bk-swatches b{font-size:13px}.bk-swatches code{font-size:11.5px;opacity:.85}
+.bk-sheet-title{font-size:16px;margin:0 0 10px}.bk-sheet-title small{font-weight:500;color:var(--ui-soft);font-size:12.5px;margin-left:6px}
+.bk-sheetwrap{width:calc(210mm * .62);height:calc(297mm * .62);overflow:hidden;box-shadow:0 10px 30px rgba(0,0,0,.12);background:#fff}
+.bk-sheet{width:210mm;height:297mm;background:#fff;display:grid;align-content:start;justify-content:center;transform:scale(.62);transform-origin:0 0}
+.bk-st{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1.2mm;text-align:center;border:0.6mm solid;padding:4mm;overflow:hidden;font-family:Pretendard,sans-serif;line-height:1.2}
+.bk-st.cut::after{content:"";position:absolute;inset:-1.6mm;border:0.25mm dashed #b9b3a7;border-radius:inherit;pointer-events:none}
+.bk-st.logo{padding:0;overflow:visible}
+.bk-st b{font-weight:800}
+.bk-st b.serif{font-family:"Cormorant Garamond",serif;font-style:italic;font-weight:700}
+.bk-st b.ko{font-family:"Gowun Batang",serif;word-break:keep-all}
+.bk-st em{font-style:normal;font-weight:600;opacity:.9}
+.bk-st small{font-weight:700;letter-spacing:.08em;opacity:.75;text-transform:uppercase}
+.bk-st .gs-qr{display:block}
+.bk-heart{line-height:1}
+.bk-st>*{position:relative;z-index:1}
+.bk-st>.bk-deco{position:absolute;inset:0;width:100%;height:100%;z-index:0;pointer-events:none}
+.bk-st.sty-vintage{border-style:double;border-width:1.3mm;padding:7mm}
+.bk-st.sty-vintage b:not(.ko){font-family:"Cormorant Garamond",serif;font-style:normal;font-weight:700;text-transform:uppercase;letter-spacing:.06em}
+.bk-st.sty-vintage em{font-family:"Cormorant Garamond",serif;font-style:italic;font-weight:600}
+.bk-st.sty-vintage small{font-family:"Cormorant Garamond",serif;letter-spacing:.22em}
+.bk-st.sty-modern{border-color:transparent!important}
+.bk-st.sty-modern b{font-weight:900;letter-spacing:-.01em}
+.bk-st.sty-modern b.serif{font-family:Pretendard,sans-serif;font-style:normal}
+.bk-st.sty-modern em{font-weight:500}
+.bk-st.sty-modern.sq{align-items:flex-start;text-align:left;justify-content:flex-end;padding:6mm}
+.bk-bar{display:block;position:absolute!important;top:10%;left:50%;width:18%;height:1.2mm;margin-left:-9%;border-radius:1mm}
+.bk-st.sq .bk-bar{left:6mm;top:6mm;margin-left:0}
+.bk-st.logo{padding:0!important}
+.bk-st.shop:not(.sty-classic)::before{display:none}
+.bk-looks{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.bk-looks button{display:flex;flex-direction:column;align-items:center;gap:2px;border:1px solid var(--ui-line);border-radius:12px;padding:8px 4px 7px;background:#fff;color:var(--ui);cursor:pointer}
+.bk-looks button.on{border-color:#1d1d1b;box-shadow:inset 0 0 0 1px #1d1d1b}
+.bk-looks b{font-size:13px}.bk-looks small{font-size:10.5px;color:var(--ui-soft);text-align:center;line-height:1.25}
+.bk-look-mini{display:block;width:64px;height:64px;overflow:hidden}
+.bk-look-mini>span{display:block;width:50mm;height:50mm;transform:scale(.3386);transform-origin:0 0}
+.bk-ig{display:flex;align-items:center;justify-content:center}.bk-ig svg{width:100%;height:100%}
+.bk-iglink{margin:-4px 0 2px;word-break:break-all}
+.bk-st.shop::before{content:"";position:absolute;inset:2.2mm;border:0.5mm solid currentColor;border-radius:inherit;pointer-events:none}
+.bk-st.shop:not(.logo){border-color:transparent!important}
+.bk-out{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.bk-out button{display:flex;flex-direction:column;align-items:flex-start;gap:2px;border:1px solid var(--ui-line);border-radius:12px;padding:9px 11px;background:#fff;color:var(--ui);cursor:pointer;text-align:left}
+.bk-out button b{font-size:13.5px}.bk-out button span{font-size:11.5px;color:var(--ui-soft)}
+.bk-out button.on{border-color:#1d1d1b;box-shadow:inset 0 0 0 1px #1d1d1b}
+.bk-sheets.two{display:flex;gap:16px;flex-wrap:wrap}
+.bk-cutline{display:block;border:0.25mm solid #EC008C;box-sizing:border-box}
+.bk-cutsheet{position:relative}
+.bk-cutnote{position:absolute;left:0;right:0;bottom:6mm;margin:0;text-align:center;font:600 8pt Pretendard,sans-serif;color:#EC008C}
+.bk-sun{display:block;border:0.5mm solid;border-bottom:0.5mm solid;border-radius:50mm 50mm 0 0}
+.bk-dot{display:block;width:2.4mm;height:2.4mm;border-radius:50%}
+@media (max-width:1100px){.dg-area,.bk-area{grid-template-columns:1fr}.dg-side{position:static}.bk-hero{flex-direction:column;align-items:flex-start}}
+@media print{
+  .bk-area{display:none!important}
+  .gs-app.print-sticker .gs-leaflet-area{display:none!important}
+  .gs-app.print-sticker .bk-area{display:block!important;padding:0!important;margin:0!important;max-width:none!important}
+  .gs-app.print-sticker .bk-preview{display:block!important}
+  .gs-app.print-sticker .bk-sheetwrap{width:210mm!important;height:297mm!important;box-shadow:none!important;overflow:hidden!important}
+  .gs-app.print-sticker .bk-sheet{transform:none!important}
+  .gs-app.print-sticker .bk-sheets{display:block!important}
+  .gs-app.print-shop .bk-sheetwrap{break-after:page;page-break-after:always}
+  .gs-app.print-shop .bk-cutwrap{break-after:auto;page-break-after:auto}
+  .bk-st,.bk-sheet{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+}
 @media screen{.gs-screen-hidden,.gs-side-hidden{display:none}}
 @media (max-width:1000px){.gs-app{grid-template-columns:1fr;height:auto}.gs-form{border-right:0;border-bottom:1px solid var(--ui-line)}.gs-preview{overflow:visible}}
 
